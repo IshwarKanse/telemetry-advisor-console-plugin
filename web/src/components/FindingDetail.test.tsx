@@ -83,6 +83,15 @@ describe('FindingDetail', () => {
     expect(screen.getByText('Nothing found')).toBeTruthy();
   });
 
+  it('states the share as a share of the sampled bytes of the signal', () => {
+    const { unmount } = render(<FindingDetail recommendation={recommendation()} />);
+    expect(screen.getByText(/12% of sampled log bytes/)).toBeTruthy();
+    unmount();
+
+    render(<FindingDetail recommendation={recommendation({ signal: 'traces' })} />);
+    expect(screen.getByText(/12% of sampled trace bytes/)).toBeTruthy();
+  });
+
   it('shows the window and sample percentage of the evidence', () => {
     render(<FindingDetail recommendation={recommendation()} />);
 

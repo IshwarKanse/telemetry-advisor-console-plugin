@@ -15,3 +15,10 @@ void i18n.use(initReactI18next).init({
   initAsync: false,
   showSupportNotice: false,
 });
+
+// react-router reads TextEncoder when it is imported, and the jsdom environment has none.
+if (typeof globalThis.TextEncoder === 'undefined') {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { TextDecoder, TextEncoder } = require('util');
+  Object.assign(globalThis, { TextDecoder, TextEncoder });
+}

@@ -60,3 +60,7 @@
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+.telemetry-advisor__note {
+  margin-bottom: var(--pf-t--global--spacer--md);
+}

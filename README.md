@@ -12,12 +12,17 @@ perspective:
   configuration and the replay result. Every number shows the window and sample
   percentage it comes from. Estimates from a sample, in OTLP bytes before compression. Not a
   backend's billed size.
-- **Fleet page** (`/observe/telemetry-advisor`): the collectors with findings across
-  the projects you can see, each linking to its collector page.
+- **Fleet page** (`/observe/telemetry-advisor`): the collectors with findings in all
+  projects, with their estimated volume, what they could save, their open findings and
+  the policies applied to them, each linking to its collector page; and the findings
+  that are on several collectors. Listing them needs permission to list
+  `TelemetryRecommendation` resources in all projects.
 
-The only action is **Get manifest**: it shows the `TelemetryPolicy` manifest of a
-finding, ready to copy or download, so that you can commit it to Git. The plugin
-never creates or changes resources.
+The only actions are **Get manifest**, which shows the `TelemetryPolicy` manifest of a
+finding, and **Get manifest for all**, which shows one `TelemetryPolicy` per project
+for a finding on several collectors, targeting all of them. Both are ready to copy or
+download, so that you can commit them to Git. The plugin never creates or changes
+resources.
 
 The plugin reads `TelemetryRecommendation`, `TelemetryPolicy` and `TelemetryAdvisor`
 (`opentelemetry.io/v1alpha1`) straight from the Kubernetes API through the console,

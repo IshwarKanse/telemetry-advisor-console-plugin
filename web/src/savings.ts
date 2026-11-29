@@ -1,10 +1,5 @@
 // Pure functions that turn TelemetryRecommendations into the numbers the pages show.
-import {
-  RecommendationState,
-  TelemetryPolicy,
-  TelemetryRecommendation,
-  RecEvidence,
-} from './model';
+import { RecommendationState, TelemetryRecommendation, RecEvidence } from './model';
 
 export type Summary = {
   totalBytes: number;
@@ -18,6 +13,17 @@ export type EvidenceBasis = Pick<RecEvidence, 'window' | 'samplePercent'>;
 
 /** Percentages of the total volume, which add up to 100. */
 export type VolumeSegments = { dropped: number; proposed: number; kept: number };
+
+/** A finding that the advisor reported on two or more collectors. */
+export type SharedFinding = {
+  fingerprint: string;
+  /** The title of the first recommendation, by namespace and then collector. */
+  title: string;
+  /** The collectors as <namespace>/<name>, sorted. */
+  collectors: string[];
+  /** The sum of the recommendations' estimated monthly volume. */
+  bytes: number;
+};
 
 /** The recommendations of one collector. */
 export type CollectorGroup = {
@@ -149,11 +155,33 @@ export function evidenceBases(recs: TelemetryRecommendation[]): EvidenceBasis[] 
   );
 }
 
+/**
+ * The key of a collector, <namespace>/<name>: collector names are only unique within a
+ * namespace.
+ */
+export function collectorKey(namespace: string, collector: string): string {
+  return `${namespace}/${collector}`;
+}
+
+/** The key of the collector that a recommendation is for. */
+function recommendationCollectorKey(rec: TelemetryRecommendation): string {
+  return collectorKey(rec.metadata?.namespace ?? '', rec.spec.collectorRef);
+}
+
+/** Orders recommendations by namespace, then collector, then name. */
+function byNamespaceAndCollector(a: TelemetryRecommendation, b: TelemetryRecommendation): number {
+  return (
+    (a.metadata?.namespace ?? '').localeCompare(b.metadata?.namespace ?? '') ||
+    a.spec.collectorRef.localeCompare(b.spec.collectorRef) ||
+    (a.metadata?.name ?? '').localeCompare(b.metadata?.name ?? '')
+  );
+}
+
 /** Groups recommendations by namespace and collector, the most to save first. */
 export function groupByCollector(recs: TelemetryRecommendation[]): CollectorGroup[] {
   const groups = new Map<string, TelemetryRecommendation[]>();
   for (const rec of recs) {
-    const key = `${rec.metadata?.namespace ?? ''}/${rec.spec.collectorRef}`;
+    const key = recommendationCollectorKey(rec);
     groups.set(key, [...(groups.get(key) ?? []), rec]);
   }
   return [...groups.values()]
@@ -171,13 +199,44 @@ export function groupByCollector(recs: TelemetryRecommendation[]): CollectorGrou
     );
 }
 
-/** The policies in the namespace that are applied to the collector. */
-export function policiesFor(
-  policies: TelemetryPolicy[],
-  namespace: string,
-  collector: string,
-): TelemetryPolicy[] {
-  return policies.filter(
-    (p) => p.metadata?.namespace === namespace && (p.status?.appliedTo ?? []).includes(collector),
+/** The summary of each collector's recommendations, keyed by <namespace>/<collector>. */
+export function byCollector(recs: TelemetryRecommendation[]): Record<string, Summary> {
+  return Object.fromEntries(
+    groupByCollector(recs).map((group) => [
+      collectorKey(group.namespace, group.collector),
+      group.summary,
+    ]),
   );
+}
+
+/**
+ * The findings, by fingerprint, that are on two or more collectors in any namespaces, the most
+ * volume first. The title comes from the first recommendation by namespace and then collector.
+ */
+export function sharedFindings(recs: TelemetryRecommendation[]): SharedFinding[] {
+  const groups = new Map<string, { title: string; collectors: Set<string>; bytes: number }>();
+  for (const rec of [...recs].sort(byNamespaceAndCollector)) {
+    const { fingerprint, title, evidence } = rec.spec;
+    const group = groups.get(fingerprint) ?? { title, collectors: new Set<string>(), bytes: 0 };
+    group.collectors.add(recommendationCollectorKey(rec));
+    group.bytes += evidence.estimatedBytesPerMonth || 0;
+    groups.set(fingerprint, group);
+  }
+  return [...groups]
+    .filter(([, group]) => group.collectors.size >= 2)
+    .map(([fingerprint, group]) => ({
+      fingerprint,
+      title: group.title,
+      collectors: [...group.collectors].sort(),
+      bytes: group.bytes,
+    }))
+    .sort((a, b) => b.bytes - a.bytes || a.fingerprint.localeCompare(b.fingerprint));
+}
+
+/**
+ * The number of distinct TelemetryPolicies that applied the recommendations, from their
+ * status.appliedBy.
+ */
+export function appliedPolicyCount(recs: TelemetryRecommendation[]): number {
+  return new Set(recs.map((rec) => rec.status?.appliedBy).filter(Boolean)).size;
 }

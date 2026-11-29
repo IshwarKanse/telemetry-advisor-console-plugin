@@ -15,19 +15,21 @@ import { useTranslation } from 'react-i18next';
 import './telemetry-advisor.css';
 
 type ManifestModalProps = {
-  /** Name of the recommendation; the download is named <name>.yaml. */
+  /** Name of the download, without the .yaml extension. */
   name: string;
   /** The TelemetryPolicy manifest, as YAML. */
   manifest: string;
+  /** A note shown above the manifest. */
+  note?: string;
   isOpen: boolean;
   onClose: () => void;
 };
 
 /**
- * Shows the TelemetryPolicy manifest of a recommendation, ready to copy or download, so that it
- * can be committed to Git. It changes nothing on the cluster.
+ * Shows a TelemetryPolicy manifest, ready to copy or download, so that it can be committed to
+ * Git. It changes nothing on the cluster.
  */
-export function ManifestModal({ name, manifest, isOpen, onClose }: ManifestModalProps) {
+export function ManifestModal({ name, manifest, note, isOpen, onClose }: ManifestModalProps) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const titleId = useId();
   const [copied, setCopied] = useState(false);
@@ -72,6 +74,9 @@ export function ManifestModal({ name, manifest, isOpen, onClose }: ManifestModal
         )}
       />
       <ModalBody>
+        {note && (
+          <Alert isInline isPlain variant="info" title={note} className="telemetry-advisor__note" />
+        )}
         {copyError && (
           <Alert isInline isPlain variant="warning" title={t('Could not copy the manifest')}>
             {copyError}

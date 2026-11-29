@@ -1,12 +1,16 @@
 import { TelemetryRecommendation } from './model';
 import {
+  appliedPolicyCount,
+  byCollector,
   formatBytes,
   percent,
   rankRecommendations,
+  sharedFindings,
   summarize,
   volumeBytes,
   volumeSegments,
 } from './savings';
+import { recommendation } from './test-fixtures';
 
 const GB = 1e9;
 
@@ -195,5 +199,144 @@ describe('volumeSegments', () => {
       proposed: 0,
       kept: 100,
     });
+  });
+});
+
+describe('byCollector', () => {
+  it('groups three recommendations on two collectors into two summaries', () => {
+    const gwProbes = recommendation({
+      collector: 'gw',
+      fingerprint: 'aaa',
+      bytes: 49 * GB,
+      share: 12,
+    });
+    const gwScrapes = recommendation({
+      collector: 'gw',
+      fingerprint: 'bbb',
+      bytes: 29 * GB,
+      share: 7,
+      state: 'Applied',
+    });
+    const agentProbes = recommendation({
+      collector: 'agent',
+      fingerprint: 'aaa',
+      bytes: 20 * GB,
+      share: 10,
+    });
+
+    const summaries = byCollector([gwProbes, agentProbes, gwScrapes]);
+
+    expect(Object.keys(summaries).sort()).toEqual(['observability/agent', 'observability/gw']);
+    expect(summaries['observability/gw']).toEqual(summarize([gwProbes, gwScrapes]));
+    expect(summaries['observability/gw']).toMatchObject({
+      proposedBytes: 49 * GB,
+      appliedBytes: 29 * GB,
+      open: 1,
+    });
+    expect(summaries['observability/agent']).toEqual(summarize([agentProbes]));
+    expect(summaries['observability/agent']).toMatchObject({ proposedBytes: 20 * GB, open: 1 });
+  });
+
+  it('keeps collectors of the same name in different namespaces apart', () => {
+    const summaries = byCollector([
+      recommendation({ namespace: 'observability', collector: 'gw', bytes: 49 * GB }),
+      recommendation({ namespace: 'payments', collector: 'gw', bytes: 20 * GB }),
+    ]);
+
+    expect(Object.keys(summaries).sort()).toEqual(['observability/gw', 'payments/gw']);
+    expect(summaries['observability/gw'].proposedBytes).toBe(49 * GB);
+    expect(summaries['payments/gw'].proposedBytes).toBe(20 * GB);
+  });
+
+  it('returns no summaries for no recommendations', () => {
+    expect(byCollector([])).toEqual({});
+  });
+});
+
+describe('sharedFindings', () => {
+  it('returns one entry for a fingerprint on two collectors and none for one on a single collector', () => {
+    const shared = sharedFindings([
+      recommendation({
+        collector: 'gw',
+        fingerprint: 'aaa',
+        title: 'Readiness probe access logs',
+        bytes: 49 * GB,
+      }),
+      recommendation({
+        collector: 'agent',
+        fingerprint: 'aaa',
+        title: 'Probe access logs',
+        bytes: 20 * GB,
+      }),
+      recommendation({
+        collector: 'gw',
+        fingerprint: 'bbb',
+        title: 'Scrape traces',
+        bytes: 9 * GB,
+      }),
+    ]);
+
+    expect(shared).toEqual([
+      {
+        fingerprint: 'aaa',
+        // The first recommendation by namespace, then collector: observability/agent.
+        title: 'Probe access logs',
+        collectors: ['observability/agent', 'observability/gw'],
+        bytes: 69 * GB,
+      },
+    ]);
+  });
+
+  it('groups a fingerprint across namespaces', () => {
+    const shared = sharedFindings([
+      recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa', title: 'B' }),
+      recommendation({
+        namespace: 'observability',
+        collector: 'gw',
+        fingerprint: 'aaa',
+        title: 'A',
+      }),
+    ]);
+
+    expect(shared).toHaveLength(1);
+    expect(shared[0].collectors).toEqual(['observability/gw', 'payments/gw']);
+    expect(shared[0].title).toBe('A');
+  });
+
+  it('counts collectors, not recommendations', () => {
+    const shared = sharedFindings([
+      recommendation({ name: 'one', collector: 'gw', fingerprint: 'aaa' }),
+      recommendation({ name: 'two', collector: 'gw', fingerprint: 'aaa' }),
+    ]);
+
+    expect(shared).toEqual([]);
+  });
+
+  it('lists the findings with the most volume first', () => {
+    const shared = sharedFindings([
+      recommendation({ collector: 'gw', fingerprint: 'small', bytes: 1 * GB }),
+      recommendation({ collector: 'agent', fingerprint: 'small', bytes: 1 * GB }),
+      recommendation({ collector: 'gw', fingerprint: 'large', bytes: 40 * GB }),
+      recommendation({ collector: 'agent', fingerprint: 'large', bytes: 30 * GB }),
+    ]);
+
+    expect(shared.map((f) => f.fingerprint)).toEqual(['large', 'small']);
+  });
+});
+
+describe('appliedPolicyCount', () => {
+  it('counts the distinct policies that applied the recommendations', () => {
+    expect(
+      appliedPolicyCount([
+        recommendation({ fingerprint: 'a', state: 'Applied', appliedBy: 'advisor-a' }),
+        recommendation({ fingerprint: 'b', state: 'Applied', appliedBy: 'advisor-a' }),
+        recommendation({ fingerprint: 'c', state: 'Applied', appliedBy: 'drop-probes' }),
+        recommendation({ fingerprint: 'd', state: 'Proposed' }),
+      ]),
+    ).toBe(2);
+  });
+
+  it('is 0 when nothing is applied', () => {
+    expect(appliedPolicyCount([recommendation()])).toBe(0);
   });
 });

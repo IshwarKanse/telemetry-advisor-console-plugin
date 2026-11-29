@@ -1,81 +1,48 @@
 import { useMemo } from 'react';
 import { DocumentTitle } from '@openshift-console/dynamic-plugin-sdk';
-import { Content, PageSection, Title } from '@patternfly/react-core';
-import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
+import { Content, PageSection, Stack, StackItem, Title } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
-import { EvidenceBasis } from '../components/EvidenceBasis';
+import { CollectorsTable } from '../components/CollectorsTable';
 import { LoadingState } from '../components/LoadingState';
 import { LoadErrorState, NoFindingsState } from '../components/PageStates';
-import { usePolicies, useRecommendations } from '../hooks/useAdvisorData';
-import { evidenceBases, formatBytes, formatCount, groupByCollector, policiesFor } from '../savings';
+import { SharedFindings } from '../components/SharedFindings';
+import { useRecommendations } from '../hooks/useAdvisorData';
+import { RecommendationState } from '../model';
+import { stateOf } from '../savings';
 import '../components/telemetry-advisor.css';
 
-const FLEET_PATH = '/observe/telemetry-advisor';
-
-/** The collectors with findings across the projects the user can see. */
+/**
+ * The collectors with findings in all projects, and the findings that are on several
+ * collectors.
+ */
 export default function FleetPage() {
-  const { t, i18n } = useTranslation('plugin__telemetry-advisor-console-plugin');
+  const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const [recommendations, loaded, loadError] = useRecommendations();
-  const [policies] = usePolicies();
 
-  const groups = useMemo(() => groupByCollector(recommendations ?? []), [recommendations]);
+  const all = useMemo(() => recommendations ?? [], [recommendations]);
+  // A stale finding is no longer seen on its collector, so a policy for all should not target it.
+  const current = useMemo(
+    () => all.filter((rec) => stateOf(rec) !== RecommendationState.Stale),
+    [all],
+  );
 
   let body;
   if (loadError) {
     body = <LoadErrorState error={loadError} />;
   } else if (!loaded) {
     body = <LoadingState />;
-  } else if (groups.length === 0) {
-    body = <NoFindingsState />;
+  } else if (all.length === 0) {
+    body = <NoFindingsState fleet />;
   } else {
     body = (
-      <Table aria-label={t('Collectors')} variant="compact">
-        <Thead>
-          <Tr>
-            <Th>{t('Collector')}</Th>
-            <Th>{t('Project')}</Th>
-            <Th>{t('Could save')}</Th>
-            <Th>{t('Dropped by policies')}</Th>
-            <Th>{t('Open findings')}</Th>
-            <Th>{t('Policies')}</Th>
-          </Tr>
-        </Thead>
-        <Tbody>
-          {groups.map((group) => {
-            const bases = evidenceBases(group.recommendations);
-            return (
-              <Tr key={`${group.namespace}/${group.collector}`}>
-                <Td dataLabel={t('Collector')}>
-                  <Link
-                    to={`${FLEET_PATH}/${encodeURIComponent(group.namespace)}/${encodeURIComponent(group.collector)}`}
-                  >
-                    {group.collector}
-                  </Link>
-                </Td>
-                <Td dataLabel={t('Project')}>{group.namespace}</Td>
-                <Td dataLabel={t('Could save')}>
-                  {t('about {{bytes}}', { bytes: formatBytes(group.summary.proposedBytes) })}
-                  <EvidenceBasis bases={bases} />
-                </Td>
-                <Td dataLabel={t('Dropped by policies')}>
-                  {t('about {{bytes}}', { bytes: formatBytes(group.summary.appliedBytes) })}
-                  <EvidenceBasis bases={bases} />
-                </Td>
-                <Td dataLabel={t('Open findings')}>
-                  {formatCount(group.summary.open, i18n.language)}
-                </Td>
-                <Td dataLabel={t('Policies')}>
-                  {formatCount(
-                    policiesFor(policies ?? [], group.namespace, group.collector).length,
-                    i18n.language,
-                  )}
-                </Td>
-              </Tr>
-            );
-          })}
-        </Tbody>
-      </Table>
+      <Stack hasGutter>
+        <StackItem>
+          <CollectorsTable recommendations={all} />
+        </StackItem>
+        <StackItem>
+          <SharedFindings recommendations={current} />
+        </StackItem>
+      </Stack>
     );
   }
 
@@ -84,9 +51,7 @@ export default function FleetPage() {
       <DocumentTitle>{t('Telemetry advisor')}</DocumentTitle>
       <PageSection>
         <Title headingLevel="h1">{t('Telemetry advisor')}</Title>
-        <Content component="p">
-          {t('Collectors with findings across the projects you can see.')}
-        </Content>
+        <Content component="p">{t('Collectors with findings in all projects.')}</Content>
       </PageSection>
       <PageSection>{body}</PageSection>
     </>

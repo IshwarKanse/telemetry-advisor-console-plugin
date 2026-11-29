@@ -3,15 +3,22 @@ import { SearchIcon } from '@patternfly/react-icons';
 import { useTranslation } from 'react-i18next';
 import { ErrorAlert } from './ErrorAlert';
 
-/** Shown when there are no recommendations yet. */
-export function NoFindingsState() {
+/**
+ * Shown when there are no recommendations yet, for one collector or, on the fleet page, for any
+ * collector.
+ */
+export function NoFindingsState({ fleet = false }: { fleet?: boolean }) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   return (
     <EmptyState titleText={t('No findings yet')} headingLevel="h2" icon={SearchIcon}>
       <EmptyStateBody>
-        {t(
-          'The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects the collector.',
-        )}
+        {fleet
+          ? t(
+              'The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects your collectors.',
+            )
+          : t(
+              'The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects the collector.',
+            )}
       </EmptyStateBody>
     </EmptyState>
   );

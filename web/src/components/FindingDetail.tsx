@@ -49,8 +49,8 @@ export function FindingDetail({ recommendation }: FindingDetailProps) {
 
   const share =
     spec.signal === 'traces'
-      ? t('{{share}}% of sampled spans', { share: evidence.sharePercent })
-      : t('{{share}}% of sampled log records', { share: evidence.sharePercent });
+      ? t('{{share}}% of sampled trace bytes', { share: evidence.sharePercent })
+      : t('{{share}}% of sampled log bytes', { share: evidence.sharePercent });
   const bytes = formatBytes(evidence.estimatedBytesPerMonth);
   const volume =
     state === RecommendationState.Applied
