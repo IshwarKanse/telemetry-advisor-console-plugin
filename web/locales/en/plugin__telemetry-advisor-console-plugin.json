@@ -57,6 +57,7 @@
   "The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects your collectors.": "The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects your collectors.",
   "The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects the collector.": "The advisor publishes findings after its first analysis interval. Check that a TelemetryAdvisor selects the collector.",
   "Could not read the telemetry advisor findings": "Could not read the telemetry advisor findings",
+  "The advisor proposed different policies for some of these collectors. This manifest uses the first collector's policy in each project, which was not replayed on the others. Compare the recommendations before you commit it.": "The advisor proposed different policies for some of these collectors. This manifest uses the first collector's policy in each project, which was not replayed on the others. Compare the recommendations before you commit it.",
   "A TelemetryPolicy is namespaced and applies only to collectors in its own project, so this manifest has one policy per project.": "A TelemetryPolicy is namespaced and applies only to collectors in its own project, so this manifest has one policy per project.",
   "One policy that targets all {{n}} collectors.": "One policy that targets all {{n}} collectors.",
   "Same finding on several collectors": "Same finding on several collectors",

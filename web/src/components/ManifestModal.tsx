@@ -21,6 +21,8 @@ type ManifestModalProps = {
   manifest: string;
   /** A note shown above the manifest. */
   note?: string;
+  /** A warning shown above the manifest. */
+  warning?: string;
   isOpen: boolean;
   onClose: () => void;
 };
@@ -29,7 +31,14 @@ type ManifestModalProps = {
  * Shows a TelemetryPolicy manifest, ready to copy or download, so that it can be committed to
  * Git. It changes nothing on the cluster.
  */
-export function ManifestModal({ name, manifest, note, isOpen, onClose }: ManifestModalProps) {
+export function ManifestModal({
+  name,
+  manifest,
+  note,
+  warning,
+  isOpen,
+  onClose,
+}: ManifestModalProps) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const titleId = useId();
   const [copied, setCopied] = useState(false);
@@ -74,6 +83,9 @@ export function ManifestModal({ name, manifest, note, isOpen, onClose }: Manifes
         )}
       />
       <ModalBody>
+        {warning && (
+          <Alert isInline variant="warning" title={warning} className="telemetry-advisor__note" />
+        )}
         {note && (
           <Alert isInline isPlain variant="info" title={note} className="telemetry-advisor__note" />
         )}

@@ -1,6 +1,6 @@
 import { loadAll } from 'js-yaml';
 import { ANNOTATION_RECOMMENDATION, PolicySpec, TelemetryPolicy } from './model';
-import { manifestForAll } from './manifests';
+import { manifestForAll, proposesDifferentPolicies } from './manifests';
 import { logPolicy, recommendation } from './test-fixtures';
 
 const MATCHER_FIELDS = [
@@ -239,5 +239,67 @@ describe('manifestForAll', () => {
 
   it('is empty when no recommendation has the fingerprint', () => {
     expect(manifestForAll([recommendation({ fingerprint: 'bbb' })], 'aaa')).toBe('');
+  });
+
+  it('keeps values from the cluster on one comment line', () => {
+    const yaml = manifestForAll(
+      [
+        recommendation({ name: 'agent-aaa\nkind: Secret', collector: 'agent', fingerprint: 'aaa' }),
+        recommendation({
+          collector: 'gw\r\nkind: Secret\u2028x\u0085y',
+          fingerprint: 'aaa',
+          policy: {
+            ...logPolicy('aaa', 'other'),
+            log: { match: [{ logField: 'body', exists: true }] },
+          },
+        }),
+      ],
+      'aaa',
+    );
+
+    for (const line of yaml.split('\n')) {
+      expect(line).not.toMatch(/^kind: Secret/);
+    }
+    expect(yaml).not.toMatch(/[\r\u0085\u2028\u2029]/);
+    const docs = documents(yaml);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].kind).toBe('TelemetryPolicy');
+  });
+});
+
+describe('proposesDifferentPolicies', () => {
+  it('is true when the collectors of a namespace were proposed different policies', () => {
+    const agentPolicy = logPolicy('aaa', 'Probe logs');
+    const gwPolicy: PolicySpec = {
+      ...agentPolicy,
+      log: { match: [...agentPolicy.log!.match, { logAttribute: 'x', exists: true }] },
+    };
+
+    expect(
+      proposesDifferentPolicies(
+        [
+          recommendation({ collector: 'agent', fingerprint: 'aaa', policy: agentPolicy }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: gwPolicy }),
+        ],
+        'aaa',
+      ),
+    ).toBe(true);
+  });
+
+  it('is false when the policies differ only in name or across namespaces', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const renamed = { ...policy, name: 'Readiness probe logs', description: 'model text' };
+    const other: PolicySpec = { ...policy, log: { match: [{ logField: 'body', exists: true }] } };
+
+    expect(
+      proposesDifferentPolicies(
+        [
+          recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: renamed }),
+          recommendation({ namespace: 'payments', fingerprint: 'aaa', policy: other }),
+        ],
+        'aaa',
+      ),
+    ).toBe(false);
   });
 });

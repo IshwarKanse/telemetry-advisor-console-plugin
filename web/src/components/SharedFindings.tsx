@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button, Content, Stack, StackItem, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
-import { manifestForAll } from '../manifests';
+import { manifestForAll, proposesDifferentPolicies } from '../manifests';
 import { TelemetryRecommendation } from '../model';
 import { evidenceBases, formatBytes, SharedFinding, sharedFindings } from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
@@ -34,7 +34,13 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
   );
 
   let note: string | undefined;
+  let warning: string | undefined;
   if (open) {
+    if (proposesDifferentPolicies(recommendations, open.fingerprint)) {
+      warning = t(
+        "The advisor proposed different policies for some of these collectors. This manifest uses the first collector's policy in each project, which was not replayed on the others. Compare the recommendations before you commit it.",
+      );
+    }
     note =
       namespacesOf(open).length > 1
         ? t(
@@ -107,6 +113,7 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
           name={`${open.fingerprint}-all`}
           manifest={manifest}
           note={note}
+          warning={warning}
           isOpen
           onClose={() => setOpen(undefined)}
         />

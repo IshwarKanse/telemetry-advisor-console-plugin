@@ -72,6 +72,20 @@ function behaviour(policy: PolicySpec): string {
   return canonical({ log: policy.log, trace: policy.trace });
 }
 
+/** Whether the recommendations propose policies that drop different records. */
+function differ(recs: TelemetryRecommendation[]): boolean {
+  return recs.some((rec) => behaviour(rec.spec.policy) !== behaviour(recs[0].spec.policy));
+}
+
+/**
+ * A value from the cluster on one comment line: YAML line breaks (including the NEL, LS and PS
+ * characters that YAML 1.1 parsers treat as breaks) become spaces, so a value cannot end the
+ * comment.
+ */
+function commentLine(text: string): string {
+  return `# ${text.replace(/[\r\n\u0085\u2028\u2029]+/g, ' ')}\n`;
+}
+
 /** Orders recommendations by collector, then name. */
 function byCollectorName(a: TelemetryRecommendation, b: TelemetryRecommendation): number {
   return (
@@ -103,13 +117,40 @@ function namespaceDocument(fingerprint: string, recs: TelemetryRecommendation[])
   ];
   // Each recommendation's policy was replayed on its own collector's sample; a policy that
   // differs (for example, other protected namespaces) was not replayed on the other collectors.
-  const differing = recs.some((rec) => behaviour(rec.spec.policy) !== behaviour(first.spec.policy));
-  if (differing) {
+  if (differ(recs)) {
     comments.push(
-      `The advisor proposed different policies for these collectors, and this one is from the recommendation ${first.metadata?.name}. Compare them before you commit it.`,
+      `The advisor proposed different policies for these collectors, and this one is from the recommendation ${first.metadata?.name}, replayed only on that collector's sample. Compare them before you commit it.`,
     );
   }
-  return `${comments.map((c) => `# ${c}\n`).join('')}${dump(manifest, { lineWidth: -1, noRefs: true })}`;
+  return `${comments.map(commentLine).join('')}${dump(manifest, { lineWidth: -1, noRefs: true })}`;
+}
+
+/** The recommendations with the fingerprint, by namespace, in namespace order. */
+function byNamespace(
+  recs: TelemetryRecommendation[],
+  fingerprint: string,
+): TelemetryRecommendation[][] {
+  const groups = new Map<string, TelemetryRecommendation[]>();
+  for (const rec of recs) {
+    if (rec.spec.fingerprint !== fingerprint) {
+      continue;
+    }
+    const namespace = rec.metadata?.namespace ?? '';
+    groups.set(namespace, [...(groups.get(namespace) ?? []), rec]);
+  }
+  return [...groups.keys()].sort().map((namespace) => groups.get(namespace) ?? []);
+}
+
+/**
+ * Whether, in some namespace, the collectors with the finding were proposed policies that drop
+ * different records (for example, because different advisors protect different namespaces). The
+ * policy for all then uses the first collector's policy, which was not replayed on the others.
+ */
+export function proposesDifferentPolicies(
+  recs: TelemetryRecommendation[],
+  fingerprint: string,
+): boolean {
+  return byNamespace(recs, fingerprint).some(differ);
 }
 
 /**
@@ -121,21 +162,14 @@ function namespaceDocument(fingerprint: string, recs: TelemetryRecommendation[])
  * links a policy to one recommendation. It is empty when no recommendation has the fingerprint.
  */
 export function manifestForAll(recs: TelemetryRecommendation[], fingerprint: string): string {
-  const byNamespace = new Map<string, TelemetryRecommendation[]>();
-  for (const rec of recs) {
-    if (rec.spec.fingerprint !== fingerprint) {
-      continue;
-    }
-    const namespace = rec.metadata?.namespace ?? '';
-    byNamespace.set(namespace, [...(byNamespace.get(namespace) ?? []), rec]);
-  }
-  const documents = [...byNamespace.keys()]
-    .sort()
-    .map((namespace) => namespaceDocument(fingerprint, byNamespace.get(namespace) ?? []));
+  const documents = byNamespace(recs, fingerprint).map((group) =>
+    namespaceDocument(fingerprint, group),
+  );
   if (documents.length > 1) {
     documents[0] =
-      '# A TelemetryPolicy is namespaced: it applies only to collectors in its own namespace, so there is one policy per namespace.\n' +
-      documents[0];
+      commentLine(
+        'A TelemetryPolicy is namespaced: it applies only to collectors in its own namespace, so there is one policy per namespace.',
+      ) + documents[0];
   }
   return documents.join('---\n');
 }

@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { GB, recommendation } from '../test-fixtures';
+import { GB, logPolicy, recommendation } from '../test-fixtures';
 import { SharedFindings } from './SharedFindings';
 
 describe('SharedFindings', () => {
@@ -64,5 +64,28 @@ describe('SharedFindings', () => {
     render(<SharedFindings recommendations={[recs[2]]} />);
 
     expect(screen.getByText('No finding is on more than one collector.')).toBeTruthy();
+  });
+
+  it('warns when the collectors were proposed different policies', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const stricter = {
+      ...policy,
+      log: { match: [...policy.log!.match, { logAttribute: 'x', exists: true }] },
+    };
+    const { unmount } = render(
+      <SharedFindings
+        recommendations={[
+          recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: stricter }),
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
+    expect(within(screen.getByRole('dialog')).getByText(/not replayed on the others/)).toBeTruthy();
+    unmount();
+
+    render(<SharedFindings recommendations={recs} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
+    expect(within(screen.getByRole('dialog')).queryByText(/not replayed on the others/)).toBeNull();
   });
 });
