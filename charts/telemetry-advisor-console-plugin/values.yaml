@@ -24,7 +24,9 @@ plugin:
       cpu: 10m
       memory: 50Mi
   basePath: /
-  certificateSecretName: 'plugin-serving-cert'
+  # A Secret with the plugin's serving certificate (tls.crt, tls.key) that you provide. When it is
+  # empty, the service CA creates one, named plugin-serving-cert, from the Service's annotation.
+  certificateSecretName: ''
   serviceAccount:
     create: true
     annotations: {}

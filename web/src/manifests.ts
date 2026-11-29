@@ -114,7 +114,10 @@ function namespaceDocument(fingerprint: string, recs: TelemetryRecommendation[])
     `It has no ${ANNOTATION_RECOMMENDATION} annotation: that annotation links a policy to a single recommendation, so the policy is not tracked as Applied on any one recommendation.`,
     `It replaces a policy ${name} in ${namespace} that you committed from a single recommendation, if there is one.`,
   ];
-  return `${comments.map(commentLine).join('')}${dump(manifest, { lineWidth: -1, noRefs: true })}`;
+  // forceQuotes quotes every string value, so that YAML 1.1 parsers, which Go tools such as
+  // kubectl use, do not read a number-like string such as 1_000 as a number.
+  const yaml = dump(manifest, { lineWidth: -1, noRefs: true, forceQuotes: true });
+  return `${comments.map(commentLine).join('')}${yaml}`;
 }
 
 /** The recommendations with the fingerprint, by namespace, in namespace order. */
@@ -146,6 +149,18 @@ export function namespacesWithDifferentPolicies(
   return byNamespace(recs, fingerprint)
     .filter(differ)
     .map((group) => group[0].metadata?.namespace ?? '');
+}
+
+/**
+ * Whether to offer the manifest for all for the finding: when, in some namespace, two or more
+ * collectors have the finding and were proposed the identical policy. A policy for all that
+ * targets a single collector is worse than that collector's own manifest, which links the policy
+ * to the recommendation so that the advisor tracks it as Applied.
+ */
+export function offersPolicyForAll(recs: TelemetryRecommendation[], fingerprint: string): boolean {
+  return byNamespace(recs, fingerprint).some(
+    (group) => new Set(group.map((rec) => rec.spec.collectorRef)).size >= 2 && !differ(group),
+  );
 }
 
 /**

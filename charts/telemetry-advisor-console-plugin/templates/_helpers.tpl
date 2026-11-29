@@ -36,10 +36,11 @@ app.kubernetes.io/part-of: {{ include "openshift-console-plugin.name" . }}
 {{- end }}
 
 {{/*
-Create the name secret containing the certificate
+The name of the Secret with the serving certificate: the one given, or plugin-serving-cert, which
+the service CA creates from the Service's annotation.
 */}}
 {{- define "openshift-console-plugin.certificateSecret" -}}
-{{ default (printf "%s-cert" (include "openshift-console-plugin.name" .)) .Values.plugin.certificateSecretName }}
+{{ default "plugin-serving-cert" .Values.plugin.certificateSecretName }}
 {{- end }}
 
 {{/*

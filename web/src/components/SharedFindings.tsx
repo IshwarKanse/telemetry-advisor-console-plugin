@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react';
 import { Button, Content, Stack, StackItem, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
-import { manifestForAll, namespacesWithDifferentPolicies } from '../manifests';
+import { manifestForAll, namespacesWithDifferentPolicies, offersPolicyForAll } from '../manifests';
 import { TelemetryRecommendation } from '../model';
-import { evidenceBases, formatBytes, SharedFinding, sharedFindings } from '../savings';
+import { evidenceBases, formatBytes, sharedFindings } from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
 import { ManifestModal } from './ManifestModal';
 import './telemetry-advisor.css';
@@ -22,25 +22,40 @@ function namespaceOf(key: string): string {
 /**
  * The findings that are on two or more collectors. "Get manifest for all" gives one
  * TelemetryPolicy per namespace that targets all of that namespace's collectors, for the
- * namespaces where every collector was proposed the identical policy. Where they were proposed
- * different policies, there is no policy for all: each collector's manifest is on its page.
+ * namespaces where every collector was proposed the identical policy. It is offered when two or
+ * more collectors of one namespace qualify; otherwise, and where the collectors were proposed
+ * different policies, each collector's manifest is on its page.
  */
 export function SharedFindings({ recommendations }: SharedFindingsProps) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const findings = useMemo(() => sharedFindings(recommendations), [recommendations]);
-  const [open, setOpen] = useState<SharedFinding>();
+  const [openFingerprint, setOpenFingerprint] = useState<string>();
 
-  // The namespaces of each finding where the collectors were proposed different policies.
-  const differing = useMemo(
+  // For each finding, the namespaces where the collectors were proposed different policies, and
+  // whether to offer a manifest for all.
+  const actions = useMemo(
     () =>
       new Map(
         findings.map((finding) => [
           finding.fingerprint,
-          namespacesWithDifferentPolicies(recommendations, finding.fingerprint),
+          {
+            differing: namespacesWithDifferentPolicies(recommendations, finding.fingerprint),
+            offered: offersPolicyForAll(recommendations, finding.fingerprint),
+          },
         ]),
       ),
     [findings, recommendations],
   );
+
+  // The open manifest follows the recommendations as they are watched: when its finding no longer
+  // qualifies for a policy for all, the dialog closes rather than show another or an empty one.
+  const open = findings.find(
+    (finding) =>
+      finding.fingerprint === openFingerprint && actions.get(finding.fingerprint)?.offered,
+  );
+  if (openFingerprint !== undefined && !open) {
+    setOpenFingerprint(undefined);
+  }
 
   const manifest = useMemo(
     () => (open ? manifestForAll(recommendations, open.fingerprint) : ''),
@@ -49,7 +64,7 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
 
   let note: string | undefined;
   if (open) {
-    const excluded = differing.get(open.fingerprint) ?? [];
+    const excluded = actions.get(open.fingerprint)?.differing ?? [];
     const covered = open.collectors.filter((key) => !excluded.includes(namespaceOf(key)));
     note =
       new Set(covered.map(namespaceOf)).size > 1
@@ -85,10 +100,8 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
                   const bases = evidenceBases(
                     recommendations.filter((rec) => rec.spec.fingerprint === finding.fingerprint),
                   );
-                  const excluded = differing.get(finding.fingerprint) ?? [];
-                  const offered = finding.collectors.some(
-                    (key) => !excluded.includes(namespaceOf(key)),
-                  );
+                  const { differing: excluded = [], offered = false } =
+                    actions.get(finding.fingerprint) ?? {};
                   return (
                     <Tr key={finding.fingerprint}>
                       <Td dataLabel={t('Finding')}>{finding.title}</Td>
@@ -104,19 +117,29 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
                       </Td>
                       <Td isActionCell>
                         {offered && (
-                          <Button variant="secondary" onClick={() => setOpen(finding)}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setOpenFingerprint(finding.fingerprint)}
+                          >
                             {t('Get manifest for all')}
                           </Button>
                         )}
-                        {excluded.length > 0 && (
+                        {offered && excluded.length > 0 && (
                           <div className="telemetry-advisor__basis">
-                            {offered
+                            {t(
+                              "In {{projects}}, collectors were proposed different policies; get each collector's manifest from its page.",
+                              { projects: excluded.join(', ') },
+                            )}
+                          </div>
+                        )}
+                        {!offered && (
+                          <div className="telemetry-advisor__basis">
+                            {excluded.length > 0
                               ? t(
-                                  "In {{projects}}, collectors were proposed different policies; get each collector's manifest from its page.",
-                                  { projects: excluded.join(', ') },
+                                  "Collectors were proposed different policies; get each collector's manifest from its page.",
                                 )
                               : t(
-                                  "Collectors were proposed different policies; get each collector's manifest from its page.",
+                                  "Each project has only one collector with this finding; get each collector's manifest from its page.",
                                 )}
                           </div>
                         )}
@@ -145,7 +168,7 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
             'It is not linked to a single recommendation, so it is not tracked as Applied on any one recommendation.',
           )}
           isOpen
-          onClose={() => setOpen(undefined)}
+          onClose={() => setOpenFingerprint(undefined)}
         />
       )}
     </Stack>

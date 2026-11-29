@@ -1,6 +1,6 @@
 import { loadAll } from 'js-yaml';
 import { ANNOTATION_RECOMMENDATION, PolicySpec, TelemetryPolicy } from './model';
-import { manifestForAll, namespacesWithDifferentPolicies } from './manifests';
+import { manifestForAll, namespacesWithDifferentPolicies, offersPolicyForAll } from './manifests';
 import { logPolicy, recommendation } from './test-fixtures';
 
 const MATCHER_FIELDS = [
@@ -205,6 +205,35 @@ describe('manifestForAll', () => {
     expect(docs[0].spec.policy).toEqual(policy);
   });
 
+  it('quotes every string, so that YAML 1.1 parsers do not read a number-like value as a number', () => {
+    // Go YAML parsers that follow YAML 1.1, as kubectl does, read 1_000 as the integer 1000.
+    const policy: PolicySpec = {
+      ...logPolicy('aaa', 'Probe logs'),
+      log: {
+        match: [
+          { logAttribute: 'count', exact: '1_000' },
+          { logAttribute: 'mode', exact: '0b1_0' },
+          { logAttribute: 'size', startsWith: '+1_000.5' },
+        ],
+        keep: 'none',
+      },
+    };
+    const yaml = manifestForAll(
+      [
+        recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
+        recommendation({ collector: 'gw', fingerprint: 'aaa', policy }),
+      ],
+      'aaa',
+    );
+
+    expect(yaml).toMatch(/^ +exact: '1_000'$/m);
+    expect(yaml).toMatch(/^ +exact: '0b1_0'$/m);
+    expect(yaml).toMatch(/^ +startsWith: '\+1_000\.5'$/m);
+    expect(yaml).toMatch(/^ +name: 'advisor-aaa'$/m);
+    expect(yaml).toMatch(/^kind: 'TelemetryPolicy'$/m);
+    expect(documents(yaml)[0].spec.policy).toEqual(policy);
+  });
+
   it('gives no policy for a namespace whose collectors were proposed different policies', () => {
     const agentPolicy = logPolicy('aaa', 'Probe logs');
     const gwPolicy: PolicySpec = {
@@ -280,6 +309,73 @@ describe('manifestForAll', () => {
     const docs = documents(yaml);
     expect(docs).toHaveLength(1);
     expect(docs[0].kind).toBe('TelemetryPolicy');
+  });
+});
+
+describe('offersPolicyForAll', () => {
+  it('is true when two collectors of a namespace were proposed the same policy', () => {
+    expect(
+      offersPolicyForAll(
+        [
+          recommendation({ collector: 'agent', fingerprint: 'aaa' }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa' }),
+        ],
+        'aaa',
+      ),
+    ).toBe(true);
+  });
+
+  it('is false when each namespace has only one collector with the finding', () => {
+    // A policy for one collector is worse than that collector's own manifest, which is linked
+    // to its recommendation.
+    expect(
+      offersPolicyForAll(
+        [
+          recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
+          recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+          recommendation({
+            name: 'again',
+            namespace: 'payments',
+            collector: 'gw',
+            fingerprint: 'aaa',
+          }),
+        ],
+        'aaa',
+      ),
+    ).toBe(false);
+  });
+
+  it('is false when the collectors of the namespace were proposed different policies', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const other: PolicySpec = { ...policy, log: { match: [{ logField: 'body', exists: true }] } };
+
+    expect(
+      offersPolicyForAll(
+        [
+          recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: other }),
+          recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa', policy }),
+        ],
+        'aaa',
+      ),
+    ).toBe(false);
+  });
+
+  it('is true when one namespace qualifies, whatever the others', () => {
+    expect(
+      offersPolicyForAll(
+        [
+          recommendation({ namespace: 'observability', collector: 'agent', fingerprint: 'aaa' }),
+          recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
+          recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+        ],
+        'aaa',
+      ),
+    ).toBe(true);
+  });
+
+  it('is false when no recommendation has the fingerprint', () => {
+    expect(offersPolicyForAll([recommendation({ fingerprint: 'bbb' })], 'aaa')).toBe(false);
   });
 });
 

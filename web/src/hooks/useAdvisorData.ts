@@ -10,8 +10,6 @@ import {
   LABEL_COLLECTOR,
   TelemetryAdvisor,
   TelemetryAdvisorGVK,
-  TelemetryPolicy,
-  TelemetryPolicyGVK,
   TelemetryRecommendation,
   TelemetryRecommendationGVK,
 } from '../model';
@@ -35,20 +33,6 @@ export function useRecommendations(
     [namespace, collector],
   );
   return useK8sWatchResource<TelemetryRecommendation[]>(resource);
-}
-
-/** Watches TelemetryPolicies. */
-export function usePolicies(namespace?: string): WatchK8sResult<TelemetryPolicy[]> {
-  const resource = useMemo<WatchK8sResource>(
-    () => ({
-      groupVersionKind: TelemetryPolicyGVK,
-      isList: true,
-      namespaced: true,
-      ...(namespace ? { namespace } : {}),
-    }),
-    [namespace],
-  );
-  return useK8sWatchResource<TelemetryPolicy[]>(resource);
 }
 
 /** Watches TelemetryAdvisors, which hold when each collector was last analysed. */

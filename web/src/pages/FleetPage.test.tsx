@@ -13,7 +13,6 @@ jest.mock('@openshift-console/dynamic-plugin-sdk', () => ({
 }));
 jest.mock('../hooks/useAdvisorData', () => ({
   useRecommendations: jest.fn(),
-  usePolicies: jest.fn(),
   useAdvisors: jest.fn(),
 }));
 

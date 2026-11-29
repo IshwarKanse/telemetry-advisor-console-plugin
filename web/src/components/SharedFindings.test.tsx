@@ -41,9 +41,9 @@ describe('SharedFindings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
 
     const dialog = screen.getByRole('dialog');
-    expect(dialog.textContent).toContain('name: advisor-aaa');
-    expect(dialog.textContent).toContain('- name: agent');
-    expect(dialog.textContent).toContain('- name: gw');
+    expect(dialog.textContent).toContain("name: 'advisor-aaa'");
+    expect(dialog.textContent).toContain("- name: 'agent'");
+    expect(dialog.textContent).toContain("- name: 'gw'");
     expect(within(dialog).getByRole('button', { name: 'Copy' })).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
@@ -140,10 +140,67 @@ describe('SharedFindings', () => {
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
     const dialog = screen.getByRole('dialog');
-    expect(dialog.textContent).toContain('namespace: observability');
-    expect(dialog.textContent).not.toContain('namespace: payments');
+    expect(dialog.textContent).toContain("namespace: 'observability'");
+    expect(dialog.textContent).not.toContain("namespace: 'payments'");
     expect(
       within(dialog).getByText('One policy that targets observability/agent, observability/gw.'),
     ).toBeTruthy();
+  });
+
+  it('offers no manifest for all when each project has only one collector with the finding', () => {
+    render(
+      <SharedFindings
+        recommendations={[
+          recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
+          recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('2 collectors')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Get manifest for all' })).toBeNull();
+    expect(
+      screen.getByText(
+        "Each project has only one collector with this finding; get each collector's manifest from its page.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it('closes the manifest for all when the collectors are no longer proposed the same policy', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const stricter = {
+      ...policy,
+      log: { match: [...policy.log!.match, { logAttribute: 'x', exists: true }] },
+    };
+    const agent = recommendation({ collector: 'agent', fingerprint: 'aaa', policy });
+    const { rerender } = render(
+      <SharedFindings
+        recommendations={[agent, recommendation({ collector: 'gw', fingerprint: 'aaa', policy })]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    rerender(
+      <SharedFindings
+        recommendations={[
+          agent,
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: stricter }),
+        ]}
+      />,
+    );
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Get manifest for all' })).toBeNull();
+  });
+
+  it('closes the manifest for all when the finding is left on one collector', () => {
+    const { rerender } = render(<SharedFindings recommendations={recs} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    rerender(<SharedFindings recommendations={[recs[0], recs[2]]} />);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
