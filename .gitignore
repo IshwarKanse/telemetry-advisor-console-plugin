@@ -3,5 +3,5 @@ dist/
 coverage/
 .DS_Store
 .vscode
-plugin-backend
+/telemetry-advisor-console-plugin
 .mcp.json

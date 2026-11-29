@@ -3,7 +3,7 @@ import { DocumentTitle } from '@openshift-console/dynamic-plugin-sdk';
 import { Content, PageSection, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link } from 'react-router';
 import { EvidenceBasis } from '../components/EvidenceBasis';
 import { LoadingState } from '../components/LoadingState';
 import { LoadErrorState, NoFindingsState } from '../components/PageStates';

@@ -58,7 +58,8 @@ export function ManifestModal({ name, manifest, isOpen, onClose }: ManifestModal
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    // Revoke after the click has been handled, so the browser has started the download.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
   };
 
   return (

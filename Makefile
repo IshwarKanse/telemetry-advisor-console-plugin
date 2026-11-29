@@ -45,7 +45,7 @@ test-unit-backend:
 
 .PHONY: build-backend
 build-backend:
-	go build $(BUILD_OPTS) -o plugin-backend -mod=readonly cmd/plugin-backend.go
+	go build $(BUILD_OPTS) -o telemetry-advisor-console-plugin -mod=readonly cmd/plugin-backend.go
 
 .PHONY: start-backend
 start-backend:

@@ -38,11 +38,15 @@ export function stateOf(rec: TelemetryRecommendation): string {
 /**
  * Summarizes the recommendations of a collector: the estimated monthly volume of the proposed and
  * of the applied findings, the number of open (proposed) findings, and the total monthly volume.
- * The total is derived from the largest estimatedBytesPerMonth / sharePercent × 100 among the
- * findings with a non-zero share.
+ *
+ * sharePercent is a finding's share of the sampled bytes of its own signal, so the total is
+ * estimated per signal with a pooled ratio, Σ estimatedBytesPerMonth / Σ sharePercent × 100 over
+ * that signal's findings with a non-zero share, and the per-signal totals are added. Pooling keeps
+ * a small finding whose share was rounded down to 1% from inflating the total.
  */
 export function summarize(recs: TelemetryRecommendation[]): Summary {
   const summary: Summary = { totalBytes: 0, proposedBytes: 0, appliedBytes: 0, open: 0 };
+  const signals = new Map<string, { bytes: number; share: number }>();
   for (const rec of recs) {
     const { estimatedBytesPerMonth, sharePercent } = rec.spec.evidence;
     const bytes = estimatedBytesPerMonth || 0;
@@ -56,10 +60,24 @@ export function summarize(recs: TelemetryRecommendation[]): Summary {
         break;
     }
     if (sharePercent > 0) {
-      summary.totalBytes = Math.max(summary.totalBytes, (bytes / sharePercent) * 100);
+      const pooled = signals.get(rec.spec.signal) ?? { bytes: 0, share: 0 };
+      pooled.bytes += bytes;
+      pooled.share += sharePercent;
+      signals.set(rec.spec.signal, pooled);
     }
   }
+  for (const pooled of signals.values()) {
+    summary.totalBytes += (pooled.bytes / pooled.share) * 100;
+  }
   return summary;
+}
+
+/**
+ * The volume that the cards and the bar use as 100%: the estimated total, or the proposed and
+ * applied volume together when that is larger.
+ */
+export function volumeBytes(summary: Summary): number {
+  return Math.max(summary.totalBytes, summary.appliedBytes + summary.proposedBytes);
 }
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
@@ -86,12 +104,12 @@ export function formatBytes(n: number): string {
   return `${rounded} ${BYTE_UNITS[unit]}`;
 }
 
-/** part as a percentage of total, rounded to an integer; 0 when total is 0. */
+/** part as a percentage of total, rounded to an integer and clamped to 0..100; 0 when total is 0. */
 export function percent(part: number, total: number): number {
   if (!total || total <= 0) {
     return 0;
   }
-  return Math.round((part / total) * 100);
+  return Math.min(100, Math.max(0, Math.round((part / total) * 100)));
 }
 
 /** Formats a count for the given locale, for example 50,000. */
@@ -101,7 +119,7 @@ export function formatCount(n: number, locale?: string): string {
 
 /** Splits the total volume into the parts dropped by policies, proposed, and kept. */
 export function volumeSegments(summary: Summary): VolumeSegments {
-  const total = Math.max(summary.totalBytes, summary.appliedBytes + summary.proposedBytes);
+  const total = volumeBytes(summary);
   if (total <= 0) {
     return { dropped: 0, proposed: 0, kept: 100 };
   }

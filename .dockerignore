@@ -4,4 +4,4 @@
 web/node_modules
 web/dist
 web/coverage
-plugin-backend
+/telemetry-advisor-console-plugin

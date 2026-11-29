@@ -1,5 +1,12 @@
 import { TelemetryRecommendation } from './model';
-import { formatBytes, percent, rankRecommendations, summarize, volumeSegments } from './savings';
+import {
+  formatBytes,
+  percent,
+  rankRecommendations,
+  summarize,
+  volumeBytes,
+  volumeSegments,
+} from './savings';
 
 const GB = 1e9;
 
@@ -8,6 +15,7 @@ function rec(
   state: string | undefined,
   bytes: number,
   share: number,
+  signal: 'logs' | 'traces' = 'logs',
 ): TelemetryRecommendation {
   return {
     apiVersion: 'opentelemetry.io/v1alpha1',
@@ -15,7 +23,7 @@ function rec(
     metadata: { name, namespace: 'observability' },
     spec: {
       collectorRef: 'gw',
-      signal: 'logs',
+      signal,
       title: name,
       risk: 'Low',
       fingerprint: name,
@@ -57,14 +65,53 @@ describe('summarize', () => {
     expect(formatBytes(summary.appliedBytes)).toBe('29 GB');
   });
 
-  it('derives the total from the largest bytes-to-share ratio', () => {
+  it('derives the total of a signal from the pooled bytes-to-share ratio', () => {
     const summary = summarize([
       rec('probes', 'Proposed', 49 * GB, 12),
       rec('health', 'Proposed', 37 * GB, 9),
       rec('scrapes', 'Applied', 29 * GB, 7),
     ]);
 
-    expect(summary.totalBytes).toBeCloseTo(((29 * GB) / 7) * 100);
+    // (49 + 37 + 29) GB / (12 + 9 + 7) % × 100
+    expect(summary.totalBytes).toBeCloseTo(((115 * GB) / 28) * 100);
+  });
+
+  it('adds the totals of logs and traces on one collector', () => {
+    const summary = summarize([
+      rec('probes', 'Proposed', 40 * GB, 10, 'logs'),
+      rec('health', 'Proposed', 30 * GB, 20, 'traces'),
+    ]);
+
+    // logs: 40 GB is 10% of 400 GB; traces: 30 GB is 20% of 150 GB
+    expect(summary.totalBytes).toBeCloseTo(550 * GB);
+  });
+
+  it('does not let a finding rounded down to 1% inflate the total', () => {
+    // The true total is 400 GB. 5.6 GB is 1.4%, which the advisor reports as 1%; taking the
+    // largest ratio would give 560 GB.
+    const summary = summarize([
+      rec('probes', 'Proposed', 100 * GB, 25),
+      rec('small', 'Proposed', 5.6 * GB, 1),
+    ]);
+
+    expect(summary.totalBytes).toBeLessThan(410 * GB);
+    expect(summary.totalBytes).toBeGreaterThan(400 * GB);
+    expect(formatBytes(summary.totalBytes)).toBe('406 GB');
+  });
+
+  it('never shows a percentage above 100', () => {
+    // Shares that add up to more than 100% make the findings larger than the pooled total.
+    const summary = summarize([
+      rec('a', 'Proposed', 60 * GB, 60),
+      rec('b', 'Applied', 60 * GB, 60),
+    ]);
+    const total = volumeBytes(summary);
+
+    expect(total).toBe(120 * GB);
+    expect(percent(summary.proposedBytes, total)).toBeLessThanOrEqual(100);
+    expect(percent(summary.appliedBytes, total)).toBeLessThanOrEqual(100);
+    const segments = volumeSegments(summary);
+    expect(segments.dropped + segments.proposed + segments.kept).toBe(100);
   });
 
   it('ignores findings with a zero share when deriving the total', () => {
@@ -103,6 +150,11 @@ describe('percent', () => {
   it('rounds to an integer', () => {
     expect(percent(86, 414)).toBe(21);
     expect(percent(1, 3)).toBe(33);
+  });
+
+  it('is clamped to 0..100', () => {
+    expect(percent(150, 100)).toBe(100);
+    expect(percent(-5, 100)).toBe(0);
   });
 });
 

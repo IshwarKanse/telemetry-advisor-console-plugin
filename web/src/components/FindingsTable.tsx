@@ -61,11 +61,11 @@ export function FindingsTable({ recommendations, selected, onSelect }: FindingsT
                 {state === RecommendationState.Applied && (
                   <div className="telemetry-advisor__basis">
                     {rec.status?.appliedBy
-                      ? t('by {{policy}} · {{dropped}} records dropped', {
+                      ? t('by {{policy}} · {{dropped}} records dropped, measured since applied', {
                           policy: rec.status.appliedBy,
                           dropped: formatCount(rec.status.measuredDropped ?? 0, i18n.language),
                         })
-                      : t('{{dropped}} records dropped', {
+                      : t('{{dropped}} records dropped, measured since applied', {
                           dropped: formatCount(rec.status?.measuredDropped ?? 0, i18n.language),
                         })}
                   </div>

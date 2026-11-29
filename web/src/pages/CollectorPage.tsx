@@ -12,7 +12,7 @@ import {
   Title,
 } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router';
 import { EvidenceBasis } from '../components/EvidenceBasis';
 import { FindingDetail } from '../components/FindingDetail';
 import { FindingsTable } from '../components/FindingsTable';

@@ -89,11 +89,14 @@ export function FindingDetail({ recommendation }: FindingDetailProps) {
           {state === RecommendationState.Applied && (
             <Content component="p">
               {status?.appliedBy
-                ? t('Applied by policy {{policy}} · {{dropped}} records measured as dropped', {
-                    policy: status.appliedBy,
-                    dropped: count(status.measuredDropped ?? 0),
-                  })
-                : t('{{dropped}} records measured as dropped', {
+                ? t(
+                    'Applied by policy {{policy}} · {{dropped}} records dropped, measured since applied',
+                    {
+                      policy: status.appliedBy,
+                      dropped: count(status.measuredDropped ?? 0),
+                    },
+                  )
+                : t('{{dropped}} records dropped, measured since applied', {
                     dropped: count(status?.measuredDropped ?? 0),
                   })}
             </Content>

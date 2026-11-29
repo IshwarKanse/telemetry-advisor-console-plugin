@@ -35,8 +35,8 @@ RUN mkdir /licenses
 COPY LICENSE /licenses/.
 
 COPY --from=web-builder /opt/app-root/web/dist /opt/app-root/web/dist
-COPY --from=go-builder /opt/app-root/plugin-backend /opt/app-root
+COPY --from=go-builder /opt/app-root/telemetry-advisor-console-plugin /opt/app-root
 
 USER 1001
 
-ENTRYPOINT ["/opt/app-root/plugin-backend", "-static-path", "/opt/app-root/web/dist"]
+ENTRYPOINT ["/opt/app-root/telemetry-advisor-console-plugin", "-static-path", "/opt/app-root/web/dist"]

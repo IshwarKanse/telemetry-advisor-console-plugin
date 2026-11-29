@@ -10,7 +10,8 @@ perspective:
   findings ranked by estimated volume, and a detail panel with the explanation, known
   users, sample records, the proposed `TelemetryPolicy`, the rendered collector
   configuration and the replay result. Every number shows the window and sample
-  percentage it comes from.
+  percentage it comes from. Estimates from a sample, in OTLP bytes before compression. Not a
+  backend's billed size.
 - **Fleet page** (`/observe/telemetry-advisor`): the collectors with findings across
   the projects you can see, each linking to its collector page.
 
