@@ -65,6 +65,7 @@
   "{{n}} collectors": "{{n}} collectors",
   "Get manifest for all": "Get manifest for all",
   "In {{projects}}, collectors were proposed different policies; get each collector's manifest from its page.": "In {{projects}}, collectors were proposed different policies; get each collector's manifest from its page.",
+  "In {{projects}}, only one collector has this finding; get its manifest from its page.": "In {{projects}}, only one collector has this finding; get its manifest from its page.",
   "Collectors were proposed different policies; get each collector's manifest from its page.": "Collectors were proposed different policies; get each collector's manifest from its page.",
   "Each project has only one collector with this finding; get each collector's manifest from its page.": "Each project has only one collector with this finding; get each collector's manifest from its page.",
   "The volume adds up the estimates of each collector. When one collector forwards to another, the same records count on both.": "The volume adds up the estimates of each collector. When one collector forwards to another, the same records count on both.",

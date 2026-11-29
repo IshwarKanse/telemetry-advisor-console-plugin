@@ -205,4 +205,30 @@ describe('SharedFindings', () => {
 
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('leaves a project with one collector out of the manifest for all and says so', () => {
+    render(
+      <SharedFindings
+        recommendations={[
+          recommendation({ namespace: 'observability', collector: 'agent', fingerprint: 'aaa' }),
+          recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
+          recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+        ]}
+      />,
+    );
+
+    expect(screen.getByText('3 collectors')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'In payments, only one collector has this finding; get its manifest from its page.',
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain("namespace: 'observability'");
+    expect(dialog.textContent).not.toContain('payments');
+    expect(
+      within(dialog).getByText('One policy that targets observability/agent, observability/gw.'),
+    ).toBeTruthy();
+  });
 });

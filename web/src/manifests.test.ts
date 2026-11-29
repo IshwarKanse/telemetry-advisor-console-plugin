@@ -1,6 +1,12 @@
 import { loadAll } from 'js-yaml';
 import { ANNOTATION_RECOMMENDATION, PolicySpec, TelemetryPolicy } from './model';
-import { manifestForAll, namespacesWithDifferentPolicies, offersPolicyForAll } from './manifests';
+import {
+  manifestForAll,
+  namespacesForAll,
+  namespacesWithDifferentPolicies,
+  namespacesWithOneCollector,
+  offersPolicyForAll,
+} from './manifests';
 import { logPolicy, recommendation } from './test-fixtures';
 
 const MATCHER_FIELDS = [
@@ -135,7 +141,7 @@ describe('manifestForAll', () => {
     expect(yaml).not.toContain(`${ANNOTATION_RECOMMENDATION}:`);
     expect(yaml).toMatch(/^# .*advisor\.opentelemetry\.io\/recommendation.*$/m);
     expect(yaml).toMatch(
-      /^# It can be used instead of the per-collector policies advisor-<collector>-aaa in observability\.$/m,
+      /^# It can be used instead of the per-collector policies advisor-<collector>-aaa in observability: if you committed one of them, remove it when you commit this policy\.$/m,
     );
     expect(yaml).not.toMatch(/replaces/);
   });
@@ -164,6 +170,7 @@ describe('manifestForAll', () => {
     const yaml = manifestForAll(
       [
         recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+        recommendation({ namespace: 'payments', collector: 'edge', fingerprint: 'aaa' }),
         recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
         recommendation({ namespace: 'observability', collector: 'agent', fingerprint: 'aaa' }),
       ],
@@ -176,15 +183,66 @@ describe('manifestForAll', () => {
     expect(docs.map((d) => d.metadata?.namespace)).toEqual(['observability', 'payments']);
     expect(docs.map((d) => d.metadata?.name)).toEqual(['advisor-aaa', 'advisor-aaa']);
     expect(docs[0].spec.targetRefs).toEqual([{ name: 'agent' }, { name: 'gw' }]);
-    expect(docs[1].spec.targetRefs).toEqual([{ name: 'gw' }]);
+    expect(docs[1].spec.targetRefs).toEqual([{ name: 'edge' }, { name: 'gw' }]);
     expect(yaml).toMatch(/^# .*namespaced.*$/m);
+  });
+
+  it('gives no policy for a namespace where only one collector has the finding', () => {
+    // payments/gw's own manifest is better: it is linked to its recommendation.
+    const recs = [
+      recommendation({ namespace: 'observability', collector: 'agent', fingerprint: 'aaa' }),
+      recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
+      recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+      recommendation({
+        name: 'gw-aaa-again',
+        namespace: 'payments',
+        collector: 'gw',
+        fingerprint: 'aaa',
+      }),
+    ];
+    const yaml = manifestForAll(recs, 'aaa');
+    const docs = documents(yaml);
+
+    expect(docs).toHaveLength(1);
+    expect(docs[0].metadata?.namespace).toBe('observability');
+    expect(yaml).not.toContain('payments');
+    expect(yaml).not.toMatch(/namespaced/);
+    expect(namespacesForAll(recs, 'aaa')).toEqual(['observability']);
+    expect(namespacesWithOneCollector(recs, 'aaa')).toEqual(['payments']);
+    expect(manifestForAll(recs.slice(2), 'aaa')).toBe('');
+  });
+
+  it('gives no policy when the collectors were proposed different keeps', () => {
+    const log = logPolicy('aaa', 'Probe logs');
+    const sampled: PolicySpec = { ...log, log: { ...log.log!, keep: '10%' } };
+    const sampledTraces: PolicySpec = {
+      ...tracePolicy,
+      trace: { ...tracePolicy.trace!, keep: { percentage: 10 } },
+    };
+    const logs = [
+      recommendation({ collector: 'agent', fingerprint: 'aaa', policy: log }),
+      recommendation({ collector: 'gw', fingerprint: 'aaa', policy: sampled }),
+    ];
+    const traces = [
+      recommendation({ collector: 'agent', fingerprint: 'fff', policy: tracePolicy }),
+      recommendation({ collector: 'gw', fingerprint: 'fff', policy: sampledTraces }),
+    ];
+
+    expect(manifestForAll(logs, 'aaa')).toBe('');
+    expect(namespacesWithDifferentPolicies(logs, 'aaa')).toEqual(['observability']);
+    expect(offersPolicyForAll(logs, 'aaa')).toBe(false);
+    expect(manifestForAll(traces, 'fff')).toBe('');
+    expect(namespacesWithDifferentPolicies(traces, 'fff')).toEqual(['observability']);
+    expect(offersPolicyForAll(traces, 'fff')).toBe(false);
   });
 
   it('produces policies that meet the structural rules of the CRD', () => {
     const logYaml = manifestForAll(
       [
         recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa' }),
+        recommendation({ namespace: 'payments', collector: 'agent', fingerprint: 'aaa' }),
         recommendation({ namespace: 'observability', collector: 'gw', fingerprint: 'aaa' }),
+        recommendation({ namespace: 'observability', collector: 'agent', fingerprint: 'aaa' }),
       ],
       'aaa',
     );

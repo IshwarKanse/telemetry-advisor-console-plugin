@@ -31,11 +31,13 @@ The plugin never creates or changes resources.
   them policies that do the same thing: the same match, keep and transform, and both
   enabled or both disabled (the id, name and description of each collector's policy
   may differ). It shows one `TelemetryPolicy` named `advisor-<fingerprint>` for each
-  project whose collectors qualify, targeting those collectors; it can be used instead
-  of the collectors' own `advisor-<collector>-<fingerprint>` policies. Where the
-  collectors of a project were proposed different policies, get each collector's
-  manifest from its page. A policy for all is not linked to a single recommendation,
-  so it is not tracked as Applied on any one recommendation.
+  project where two or more collectors qualify, targeting those collectors. It can be
+  used instead of the collectors' own `advisor-<collector>-<fingerprint>` policies: if
+  you committed one of them, remove it when you commit the policy for all. Where the
+  collectors of a project were proposed different policies, or only one collector in a
+  project has the finding, get each collector's manifest from its page. A policy for
+  all is not linked to a single recommendation, so it is not tracked as Applied on any
+  one recommendation.
 
 The plugin reads `TelemetryRecommendation` and `TelemetryAdvisor`
 (`opentelemetry.io/v1alpha1`) straight from the Kubernetes API through the console,
