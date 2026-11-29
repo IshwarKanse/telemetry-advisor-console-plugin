@@ -1,0 +1,62 @@
+.telemetry-advisor__basis {
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--body--sm);
+}
+
+.telemetry-advisor__card-value {
+  font-size: var(--pf-t--global--font--size--heading--h2);
+}
+
+.telemetry-advisor__volume-bar {
+  display: flex;
+  height: 1.5rem;
+  overflow: hidden;
+  border-radius: var(--pf-t--global--border--radius--small);
+  background-color: var(--pf-t--global--background--color--secondary--default);
+}
+
+.telemetry-advisor__segment--dropped,
+.telemetry-advisor__swatch--dropped {
+  background-color: var(--pf-t--chart--color--green--300);
+}
+
+.telemetry-advisor__segment--proposed,
+.telemetry-advisor__swatch--proposed {
+  background-color: var(--pf-t--chart--color--orange--300);
+}
+
+.telemetry-advisor__segment--kept,
+.telemetry-advisor__swatch--kept {
+  background-color: var(--pf-t--chart--color--blue--200);
+}
+
+.telemetry-advisor__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--pf-t--global--spacer--lg);
+  margin-top: var(--pf-t--global--spacer--sm);
+}
+
+.telemetry-advisor__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--xs);
+}
+
+.telemetry-advisor__swatch {
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: var(--pf-t--global--border--radius--small);
+}
+
+.telemetry-advisor__code {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+.telemetry-advisor__sample {
+  font-family: var(--pf-t--global--font--family--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}

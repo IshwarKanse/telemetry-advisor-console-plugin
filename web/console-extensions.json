@@ -1,1 +1,28 @@
-[]
+[
+  {
+    "type": "console.navigation/href",
+    "properties": {
+      "id": "telemetry-advisor",
+      "name": "Telemetry advisor",
+      "href": "/observe/telemetry-advisor",
+      "perspective": "admin",
+      "section": "observe"
+    }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/observe/telemetry-advisor",
+      "component": { "$codeRef": "FleetPage" }
+    }
+  },
+  {
+    "type": "console.page/route",
+    "properties": {
+      "exact": true,
+      "path": "/observe/telemetry-advisor/:namespace/:collector",
+      "component": { "$codeRef": "CollectorPage" }
+    }
+  }
+]
