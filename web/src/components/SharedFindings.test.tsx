@@ -42,6 +42,8 @@ describe('SharedFindings', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(dialog.textContent).toContain("name: 'advisor-aaa'");
+    expect(dialog.textContent).toContain("id: 'advisor-aaa'");
+    expect(dialog.textContent).not.toContain('advisor-gw-aaa');
     expect(dialog.textContent).toContain("- name: 'agent'");
     expect(dialog.textContent).toContain("- name: 'gw'");
     expect(within(dialog).getByRole('button', { name: 'Copy' })).toBeTruthy();

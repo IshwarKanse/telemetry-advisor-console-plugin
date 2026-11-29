@@ -28,8 +28,11 @@ The plugin never creates or changes resources.
   the policy is in the cluster.
 - **Get manifest for all** is for a finding on several collectors. It is offered only
   when two or more collectors in a project have the finding and the advisor proposed
-  them identical policies. It shows one `TelemetryPolicy` for each project whose
-  collectors were proposed identical policies, targeting those collectors. Where the
+  them policies that do the same thing: the same match, keep and transform, and both
+  enabled or both disabled (the id, name and description of each collector's policy
+  may differ). It shows one `TelemetryPolicy` named `advisor-<fingerprint>` for each
+  project whose collectors qualify, targeting those collectors; it can be used instead
+  of the collectors' own `advisor-<collector>-<fingerprint>` policies. Where the
   collectors of a project were proposed different policies, get each collector's
   manifest from its page. A policy for all is not linked to a single recommendation,
   so it is not tracked as Applied on any one recommendation.

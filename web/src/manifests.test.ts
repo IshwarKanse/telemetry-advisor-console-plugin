@@ -62,7 +62,7 @@ function documents(yaml: string): TelemetryPolicy[] {
 }
 
 const tracePolicy: PolicySpec = {
-  id: 'advisor-fff',
+  id: 'advisor-gw-fff',
   name: 'Health check traces',
   trace: {
     match: [
@@ -87,8 +87,39 @@ describe('manifestForAll', () => {
     expect(docs[0].metadata?.namespace).toBe('observability');
     expect(docs[0].spec.targetRefs).toEqual([{ name: 'agent' }, { name: 'gw' }]);
     expect(docs[0].spec.selector).toBeUndefined();
-    // Built from the first recommendation by collector: agent's.
-    expect(docs[0].spec.policy).toEqual(agent.spec.policy);
+    // The collectors' own policies have their own ids (R65); the policy for all has its own.
+    expect(agent.spec.policy.id).toBe('advisor-agent-aaa');
+    expect(gw.spec.policy.id).toBe('advisor-gw-aaa');
+    // Built from the first recommendation by collector, agent's, with the id advisor-<fingerprint>.
+    expect(docs[0].spec.policy).toEqual({ ...agent.spec.policy, id: 'advisor-aaa' });
+  });
+
+  it('combines policies that differ only in id, name and description', () => {
+    const agent = recommendation({
+      collector: 'agent',
+      fingerprint: 'aaa',
+      policy: { ...logPolicy('aaa', 'Probe logs', 'agent'), description: 'Probes of agent' },
+    });
+    const gw = recommendation({
+      collector: 'gw',
+      fingerprint: 'aaa',
+      policy: { ...logPolicy('aaa', 'Readiness probe logs', 'gw'), enabled: true },
+    });
+
+    const docs = documents(manifestForAll([gw, agent], 'aaa'));
+
+    expect(offersPolicyForAll([gw, agent], 'aaa')).toBe(true);
+    expect(namespacesWithDifferentPolicies([gw, agent], 'aaa')).toEqual([]);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].metadata?.name).toBe('advisor-aaa');
+    expect(docs[0].spec.targetRefs).toEqual([{ name: 'agent' }, { name: 'gw' }]);
+    // id advisor-<fingerprint>; name and description from the first recommendation, agent's.
+    expect(docs[0].spec.policy).toEqual({
+      ...agent.spec.policy,
+      id: 'advisor-aaa',
+      name: 'Probe logs',
+      description: 'Probes of agent',
+    });
   });
 
   it('leaves out the annotation that links a policy to one recommendation and says why', () => {
@@ -103,6 +134,10 @@ describe('manifestForAll', () => {
     expect(documents(yaml)[0].metadata?.annotations?.[ANNOTATION_RECOMMENDATION]).toBeUndefined();
     expect(yaml).not.toContain(`${ANNOTATION_RECOMMENDATION}:`);
     expect(yaml).toMatch(/^# .*advisor\.opentelemetry\.io\/recommendation.*$/m);
+    expect(yaml).toMatch(
+      /^# It can be used instead of the per-collector policies advisor-<collector>-aaa in observability\.$/m,
+    );
+    expect(yaml).not.toMatch(/replaces/);
   });
 
   it('keeps the other labels and annotations of the first manifest', () => {
@@ -165,7 +200,7 @@ describe('manifestForAll', () => {
           collector: 'agent',
           fingerprint: 'fff',
           signal: 'traces',
-          policy: tracePolicy,
+          policy: { ...tracePolicy, id: 'advisor-agent-fff' },
         }),
       ],
       'fff',
@@ -202,7 +237,7 @@ describe('manifestForAll', () => {
       ),
     );
 
-    expect(docs[0].spec.policy).toEqual(policy);
+    expect(docs[0].spec.policy).toEqual({ ...policy, id: 'advisor-aaa' });
   });
 
   it('quotes every string, so that YAML 1.1 parsers do not read a number-like value as a number', () => {
@@ -231,7 +266,7 @@ describe('manifestForAll', () => {
     expect(yaml).toMatch(/^ +startsWith: '\+1_000\.5'$/m);
     expect(yaml).toMatch(/^ +name: 'advisor-aaa'$/m);
     expect(yaml).toMatch(/^kind: 'TelemetryPolicy'$/m);
-    expect(documents(yaml)[0].spec.policy).toEqual(policy);
+    expect(documents(yaml)[0].spec.policy).toEqual({ ...policy, id: 'advisor-aaa' });
   });
 
   it('gives no policy for a namespace whose collectors were proposed different policies', () => {
@@ -414,13 +449,51 @@ describe('namespacesWithDifferentPolicies', () => {
     ).toEqual([]);
   });
 
-  it('lists the namespaces whose collectors were proposed policies that are not identical', () => {
+  it('ignores the id, name and description of the policies', () => {
+    expect(
+      namespacesWithDifferentPolicies(
+        [
+          recommendation({
+            collector: 'agent',
+            fingerprint: 'aaa',
+            policy: logPolicy('aaa', 'Probe logs', 'agent'),
+          }),
+          recommendation({
+            collector: 'gw',
+            fingerprint: 'aaa',
+            policy: { ...logPolicy('aaa', 'Readiness probes', 'gw'), description: 'gw probes' },
+          }),
+        ],
+        'aaa',
+      ),
+    ).toEqual([]);
+  });
+
+  it('counts an unset enabled as enabled', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const differing = (enabled: boolean) =>
+      namespacesWithDifferentPolicies(
+        [
+          recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: { ...policy, enabled } }),
+        ],
+        'aaa',
+      );
+
+    expect(differing(true)).toEqual([]);
+    expect(differing(false)).toEqual(['observability']);
+  });
+
+  it('lists the namespaces whose collectors were proposed policies that do different things', () => {
     const policy = logPolicy('aaa', 'Probe logs');
     const stricter: PolicySpec = {
       ...policy,
       log: { match: [...policy.log!.match, { logAttribute: 'x', exists: true }] },
     };
-    const renamed: PolicySpec = { ...policy, name: 'Readiness probe logs' };
+    const transformed: PolicySpec = {
+      ...policy,
+      log: { ...policy.log!, transform: { remove: [{ logAttribute: 'user.id' }] } },
+    };
 
     expect(
       namespacesWithDifferentPolicies(
@@ -442,7 +515,7 @@ describe('namespacesWithDifferentPolicies', () => {
             namespace: 'observability',
             collector: 'gw',
             fingerprint: 'aaa',
-            policy: renamed,
+            policy: transformed,
           }),
           recommendation({
             namespace: 'shop',

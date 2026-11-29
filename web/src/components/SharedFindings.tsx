@@ -22,7 +22,8 @@ function namespaceOf(key: string): string {
 /**
  * The findings that are on two or more collectors. "Get manifest for all" gives one
  * TelemetryPolicy per namespace that targets all of that namespace's collectors, for the
- * namespaces where every collector was proposed the identical policy. It is offered when two or
+ * namespaces where every collector was proposed a policy that does the same thing (whatever its
+ * id, name and description). It is offered when two or
  * more collectors of one namespace qualify; otherwise, and where the collectors were proposed
  * different policies, each collector's manifest is on its page.
  */

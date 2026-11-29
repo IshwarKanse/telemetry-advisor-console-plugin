@@ -24,10 +24,13 @@ export type RecommendationOptions = {
   manifestAnnotations?: Record<string, string>;
 };
 
-/** The log policy the advisor proposes for a probe finding, named advisor-<fingerprint>. */
-export function logPolicy(fingerprint: string, title: string): PolicySpec {
+/**
+ * The log policy the advisor proposes for a probe finding on a collector. Since R65 its id, like
+ * the name of its manifest, is advisor-<collector>-<fingerprint>, so it differs per collector.
+ */
+export function logPolicy(fingerprint: string, title: string, collector = 'gw'): PolicySpec {
   return {
-    id: `advisor-${fingerprint}`,
+    id: `advisor-${collector}-${fingerprint}`,
     name: title,
     log: {
       match: [
@@ -47,12 +50,12 @@ export function recommendation(options: RecommendationOptions = {}): TelemetryRe
   const fingerprint = options.fingerprint ?? 'a1b2c3d4e5f6';
   const name = options.name ?? `${collector}-${fingerprint}`;
   const title = options.title ?? 'Readiness probe access logs';
-  const policy = options.policy ?? logPolicy(fingerprint, title);
+  const policy = options.policy ?? logPolicy(fingerprint, title, collector);
   const manifest = dump({
     apiVersion: 'opentelemetry.io/v1alpha1',
     kind: 'TelemetryPolicy',
     metadata: {
-      name: `advisor-${fingerprint}`,
+      name: policy.id,
       namespace,
       ...(options.manifestLabels ? { labels: options.manifestLabels } : {}),
       annotations: { ...options.manifestAnnotations, [ANNOTATION_RECOMMENDATION]: name },
