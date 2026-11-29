@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+.vscode
+plugin-backend
+.mcp.json

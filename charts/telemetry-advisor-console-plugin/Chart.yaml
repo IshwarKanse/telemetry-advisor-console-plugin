@@ -1,0 +1,5 @@
+apiVersion: v2
+name: telemetry-advisor-console-plugin
+description: OpenShift console plugin that shows the findings of the OpenTelemetry telemetry advisor
+type: application
+version: 0.1.0
