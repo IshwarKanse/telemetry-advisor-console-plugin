@@ -19,10 +19,9 @@ type ManifestModalProps = {
   name: string;
   /** The TelemetryPolicy manifest, as YAML. */
   manifest: string;
-  /** A note shown above the manifest. */
+  /** A note shown above the manifest, and more detail under it. */
   note?: string;
-  /** A warning shown above the manifest. */
-  warning?: string;
+  noteDetail?: string;
   isOpen: boolean;
   onClose: () => void;
 };
@@ -35,7 +34,7 @@ export function ManifestModal({
   name,
   manifest,
   note,
-  warning,
+  noteDetail,
   isOpen,
   onClose,
 }: ManifestModalProps) {
@@ -83,11 +82,10 @@ export function ManifestModal({
         )}
       />
       <ModalBody>
-        {warning && (
-          <Alert isInline variant="warning" title={warning} className="telemetry-advisor__note" />
-        )}
         {note && (
-          <Alert isInline isPlain variant="info" title={note} className="telemetry-advisor__note" />
+          <Alert isInline isPlain variant="info" title={note} className="telemetry-advisor__note">
+            {noteDetail}
+          </Alert>
         )}
         {copyError && (
           <Alert isInline isPlain variant="warning" title={t('Could not copy the manifest')}>

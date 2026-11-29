@@ -58,7 +58,10 @@ function manifestMetadata(
   };
 }
 
-/** JSON with the keys of every object sorted, to compare policies whatever their key order. */
+/**
+ * JSON with the keys of every object sorted, to compare policies whatever the order of their
+ * keys. Lists keep their order, so matchers in another order count as another policy.
+ */
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) =>
     v && typeof v === 'object' && !Array.isArray(v)
@@ -67,14 +70,10 @@ function canonical(value: unknown): string {
   );
 }
 
-/** What a policy drops: its log or trace target, without its id, name and description. */
-function behaviour(policy: PolicySpec): string {
-  return canonical({ log: policy.log, trace: policy.trace });
-}
-
-/** Whether the recommendations propose policies that drop different records. */
+/** Whether the recommendations propose policies that are not identical. */
 function differ(recs: TelemetryRecommendation[]): boolean {
-  return recs.some((rec) => behaviour(rec.spec.policy) !== behaviour(recs[0].spec.policy));
+  const first = canonical(recs[0].spec.policy);
+  return recs.some((rec) => canonical(rec.spec.policy) !== first);
 }
 
 /**
@@ -112,16 +111,9 @@ function namespaceDocument(fingerprint: string, recs: TelemetryRecommendation[])
 
   const comments = [
     `TelemetryPolicy for the finding ${fingerprint} on ${collectors.length === 1 ? 'the collector' : 'the collectors'} ${collectors.join(', ')} in ${namespace}.`,
-    `It has no ${ANNOTATION_RECOMMENDATION} annotation: that annotation links a policy to a single recommendation, so the advisor does not show these recommendations as applied.`,
+    `It has no ${ANNOTATION_RECOMMENDATION} annotation: that annotation links a policy to a single recommendation, so the policy is not tracked as Applied on any one recommendation.`,
     `It replaces a policy ${name} in ${namespace} that you committed from a single recommendation, if there is one.`,
   ];
-  // Each recommendation's policy was replayed on its own collector's sample; a policy that
-  // differs (for example, other protected namespaces) was not replayed on the other collectors.
-  if (differ(recs)) {
-    comments.push(
-      `The advisor proposed different policies for these collectors, and this one is from the recommendation ${first.metadata?.name}, replayed only on that collector's sample. Compare them before you commit it.`,
-    );
-  }
   return `${comments.map(commentLine).join('')}${dump(manifest, { lineWidth: -1, noRefs: true })}`;
 }
 
@@ -142,29 +134,33 @@ function byNamespace(
 }
 
 /**
- * Whether, in some namespace, the collectors with the finding were proposed policies that drop
- * different records (for example, because different advisors protect different namespaces). The
- * policy for all then uses the first collector's policy, which was not replayed on the others.
+ * The namespaces, sorted, where the collectors with the finding were proposed policies that are
+ * not identical (for example, because different advisors protect different namespaces). Each
+ * recommendation's policy was replayed only on its own collector's sample, so these namespaces
+ * get no policy for all; each collector's manifest is on its collector's page.
  */
-export function proposesDifferentPolicies(
+export function namespacesWithDifferentPolicies(
   recs: TelemetryRecommendation[],
   fingerprint: string,
-): boolean {
-  return byNamespace(recs, fingerprint).some(differ);
+): string[] {
+  return byNamespace(recs, fingerprint)
+    .filter(differ)
+    .map((group) => group[0].metadata?.namespace ?? '');
 }
 
 /**
  * The manifest that applies the finding with the given fingerprint to every collector that has
- * a recommendation for it. A TelemetryPolicy is namespaced, so there is one policy per
- * namespace, in one multi-document YAML. Each policy is named advisor-<fingerprint>, targets its
- * namespace's collectors by name, and copies the spec.policy and the manifest labels and
- * annotations of the namespace's first recommendation by collector, without the annotation that
- * links a policy to one recommendation. It is empty when no recommendation has the fingerprint.
+ * a recommendation for it, in the namespaces where all those recommendations propose the
+ * identical policy. A TelemetryPolicy is namespaced, so there is one policy per namespace, in one
+ * multi-document YAML. Each policy is named advisor-<fingerprint>, targets its namespace's
+ * collectors by name, and copies the spec.policy and the manifest labels and annotations of the
+ * namespace's first recommendation by collector, without the annotation that links a policy to
+ * one recommendation. It is empty when no namespace qualifies.
  */
 export function manifestForAll(recs: TelemetryRecommendation[], fingerprint: string): string {
-  const documents = byNamespace(recs, fingerprint).map((group) =>
-    namespaceDocument(fingerprint, group),
-  );
+  const documents = byNamespace(recs, fingerprint)
+    .filter((group) => !differ(group))
+    .map((group) => namespaceDocument(fingerprint, group));
   if (documents.length > 1) {
     documents[0] =
       commentLine(

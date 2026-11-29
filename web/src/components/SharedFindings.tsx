@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button, Content, Stack, StackItem, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
-import { manifestForAll, proposesDifferentPolicies } from '../manifests';
+import { manifestForAll, namespacesWithDifferentPolicies } from '../manifests';
 import { TelemetryRecommendation } from '../model';
 import { evidenceBases, formatBytes, SharedFinding, sharedFindings } from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
@@ -14,19 +14,33 @@ type SharedFindingsProps = {
   recommendations: TelemetryRecommendation[];
 };
 
-/** The namespace part of each <namespace>/<collector> key, without duplicates. */
-function namespacesOf(finding: SharedFinding): string[] {
-  return [...new Set(finding.collectors.map((key) => key.slice(0, key.indexOf('/'))))];
+/** The namespace of a <namespace>/<collector> key. */
+function namespaceOf(key: string): string {
+  return key.slice(0, key.indexOf('/'));
 }
 
 /**
- * The findings that are on two or more collectors, each with "Get manifest for all": one
- * TelemetryPolicy per namespace that targets all of that namespace's collectors.
+ * The findings that are on two or more collectors. "Get manifest for all" gives one
+ * TelemetryPolicy per namespace that targets all of that namespace's collectors, for the
+ * namespaces where every collector was proposed the identical policy. Where they were proposed
+ * different policies, there is no policy for all: each collector's manifest is on its page.
  */
 export function SharedFindings({ recommendations }: SharedFindingsProps) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const findings = useMemo(() => sharedFindings(recommendations), [recommendations]);
   const [open, setOpen] = useState<SharedFinding>();
+
+  // The namespaces of each finding where the collectors were proposed different policies.
+  const differing = useMemo(
+    () =>
+      new Map(
+        findings.map((finding) => [
+          finding.fingerprint,
+          namespacesWithDifferentPolicies(recommendations, finding.fingerprint),
+        ]),
+      ),
+    [findings, recommendations],
+  );
 
   const manifest = useMemo(
     () => (open ? manifestForAll(recommendations, open.fingerprint) : ''),
@@ -34,19 +48,15 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
   );
 
   let note: string | undefined;
-  let warning: string | undefined;
   if (open) {
-    if (proposesDifferentPolicies(recommendations, open.fingerprint)) {
-      warning = t(
-        "The advisor proposed different policies for some of these collectors. This manifest uses the first collector's policy in each project, which was not replayed on the others. Compare the recommendations before you commit it.",
-      );
-    }
+    const excluded = differing.get(open.fingerprint) ?? [];
+    const covered = open.collectors.filter((key) => !excluded.includes(namespaceOf(key)));
     note =
-      namespacesOf(open).length > 1
+      new Set(covered.map(namespaceOf)).size > 1
         ? t(
             'A TelemetryPolicy is namespaced and applies only to collectors in its own project, so this manifest has one policy per project.',
           )
-        : t('One policy that targets all {{n}} collectors.', { n: open.collectors.length });
+        : t('One policy that targets {{collectors}}.', { collectors: covered.join(', ') });
   }
 
   return (
@@ -75,6 +85,10 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
                   const bases = evidenceBases(
                     recommendations.filter((rec) => rec.spec.fingerprint === finding.fingerprint),
                   );
+                  const excluded = differing.get(finding.fingerprint) ?? [];
+                  const offered = finding.collectors.some(
+                    (key) => !excluded.includes(namespaceOf(key)),
+                  );
                   return (
                     <Tr key={finding.fingerprint}>
                       <Td dataLabel={t('Finding')}>{finding.title}</Td>
@@ -89,9 +103,23 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
                         <EvidenceBasis bases={bases} />
                       </Td>
                       <Td isActionCell>
-                        <Button variant="secondary" onClick={() => setOpen(finding)}>
-                          {t('Get manifest for all')}
-                        </Button>
+                        {offered && (
+                          <Button variant="secondary" onClick={() => setOpen(finding)}>
+                            {t('Get manifest for all')}
+                          </Button>
+                        )}
+                        {excluded.length > 0 && (
+                          <div className="telemetry-advisor__basis">
+                            {offered
+                              ? t(
+                                  "In {{projects}}, collectors were proposed different policies; get each collector's manifest from its page.",
+                                  { projects: excluded.join(', ') },
+                                )
+                              : t(
+                                  "Collectors were proposed different policies; get each collector's manifest from its page.",
+                                )}
+                          </div>
+                        )}
                       </Td>
                     </Tr>
                   );
@@ -113,7 +141,9 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
           name={`${open.fingerprint}-all`}
           manifest={manifest}
           note={note}
-          warning={warning}
+          noteDetail={t(
+            'It is not linked to a single recommendation, so it is not tracked as Applied on any one recommendation.',
+          )}
           isOpen
           onClose={() => setOpen(undefined)}
         />

@@ -1,6 +1,6 @@
 import { loadAll } from 'js-yaml';
 import { ANNOTATION_RECOMMENDATION, PolicySpec, TelemetryPolicy } from './model';
-import { manifestForAll, proposesDifferentPolicies } from './manifests';
+import { manifestForAll, namespacesWithDifferentPolicies } from './manifests';
 import { logPolicy, recommendation } from './test-fixtures';
 
 const MATCHER_FIELDS = [
@@ -205,7 +205,7 @@ describe('manifestForAll', () => {
     expect(docs[0].spec.policy).toEqual(policy);
   });
 
-  it('notes when the collectors were proposed different policies', () => {
+  it('gives no policy for a namespace whose collectors were proposed different policies', () => {
     const agentPolicy = logPolicy('aaa', 'Probe logs');
     const gwPolicy: PolicySpec = {
       ...agentPolicy,
@@ -225,16 +225,39 @@ describe('manifestForAll', () => {
       ],
       'aaa',
     );
-    const same = manifestForAll(
-      [
-        recommendation({ collector: 'agent', fingerprint: 'aaa', policy: agentPolicy }),
-        recommendation({ collector: 'gw', fingerprint: 'aaa', policy: agentPolicy }),
-      ],
-      'aaa',
+
+    expect(differing).toBe('');
+  });
+
+  it('gives policies only for the namespaces whose collectors agree', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const other: PolicySpec = { ...policy, log: { match: [{ logField: 'body', exists: true }] } };
+
+    const docs = documents(
+      manifestForAll(
+        [
+          recommendation({
+            namespace: 'observability',
+            collector: 'agent',
+            fingerprint: 'aaa',
+            policy,
+          }),
+          recommendation({
+            namespace: 'observability',
+            collector: 'gw',
+            fingerprint: 'aaa',
+            policy: other,
+          }),
+          recommendation({ namespace: 'payments', collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({ namespace: 'payments', collector: 'gw', fingerprint: 'aaa', policy }),
+        ],
+        'aaa',
+      ),
     );
 
-    expect(differing).toMatch(/^# .*different.*$/m);
-    expect(same).not.toMatch(/different/);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].metadata?.namespace).toBe('payments');
+    expect(docs[0].spec.targetRefs).toEqual([{ name: 'agent' }, { name: 'gw' }]);
   });
 
   it('is empty when no recommendation has the fingerprint', () => {
@@ -244,15 +267,8 @@ describe('manifestForAll', () => {
   it('keeps values from the cluster on one comment line', () => {
     const yaml = manifestForAll(
       [
-        recommendation({ name: 'agent-aaa\nkind: Secret', collector: 'agent', fingerprint: 'aaa' }),
-        recommendation({
-          collector: 'gw\r\nkind: Secret\u2028x\u0085y',
-          fingerprint: 'aaa',
-          policy: {
-            ...logPolicy('aaa', 'other'),
-            log: { match: [{ logField: 'body', exists: true }] },
-          },
-        }),
+        recommendation({ collector: 'agent', fingerprint: 'aaa' }),
+        recommendation({ collector: 'gw\r\nkind: Secret\u2028x\u0085y', fingerprint: 'aaa' }),
       ],
       'aaa',
     );
@@ -267,39 +283,81 @@ describe('manifestForAll', () => {
   });
 });
 
-describe('proposesDifferentPolicies', () => {
-  it('is true when the collectors of a namespace were proposed different policies', () => {
-    const agentPolicy = logPolicy('aaa', 'Probe logs');
-    const gwPolicy: PolicySpec = {
-      ...agentPolicy,
-      log: { match: [...agentPolicy.log!.match, { logAttribute: 'x', exists: true }] },
-    };
-
-    expect(
-      proposesDifferentPolicies(
-        [
-          recommendation({ collector: 'agent', fingerprint: 'aaa', policy: agentPolicy }),
-          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: gwPolicy }),
-        ],
-        'aaa',
-      ),
-    ).toBe(true);
-  });
-
-  it('is false when the policies differ only in name or across namespaces', () => {
+describe('namespacesWithDifferentPolicies', () => {
+  it('is empty when every collector of each namespace was proposed the same policy', () => {
     const policy = logPolicy('aaa', 'Probe logs');
-    const renamed = { ...policy, name: 'Readiness probe logs', description: 'model text' };
     const other: PolicySpec = { ...policy, log: { match: [{ logField: 'body', exists: true }] } };
 
     expect(
-      proposesDifferentPolicies(
+      namespacesWithDifferentPolicies(
         [
           recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
-          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: renamed }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: { ...policy } }),
+          // Another namespace may have another policy: it gets its own TelemetryPolicy.
           recommendation({ namespace: 'payments', fingerprint: 'aaa', policy: other }),
         ],
         'aaa',
       ),
-    ).toBe(false);
+    ).toEqual([]);
+  });
+
+  it('ignores the order of the keys of the policy', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const reordered = JSON.parse(
+      JSON.stringify({ log: policy.log, name: policy.name, id: policy.id }),
+    ) as PolicySpec;
+
+    expect(
+      namespacesWithDifferentPolicies(
+        [
+          recommendation({ collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({ collector: 'gw', fingerprint: 'aaa', policy: reordered }),
+        ],
+        'aaa',
+      ),
+    ).toEqual([]);
+  });
+
+  it('lists the namespaces whose collectors were proposed policies that are not identical', () => {
+    const policy = logPolicy('aaa', 'Probe logs');
+    const stricter: PolicySpec = {
+      ...policy,
+      log: { match: [...policy.log!.match, { logAttribute: 'x', exists: true }] },
+    };
+    const renamed: PolicySpec = { ...policy, name: 'Readiness probe logs' };
+
+    expect(
+      namespacesWithDifferentPolicies(
+        [
+          recommendation({ namespace: 'payments', collector: 'agent', fingerprint: 'aaa', policy }),
+          recommendation({
+            namespace: 'payments',
+            collector: 'gw',
+            fingerprint: 'aaa',
+            policy: stricter,
+          }),
+          recommendation({
+            namespace: 'observability',
+            collector: 'agent',
+            fingerprint: 'aaa',
+            policy,
+          }),
+          recommendation({
+            namespace: 'observability',
+            collector: 'gw',
+            fingerprint: 'aaa',
+            policy: renamed,
+          }),
+          recommendation({
+            namespace: 'shop',
+            collector: 'gw',
+            fingerprint: 'bbb',
+            policy: stricter,
+          }),
+          recommendation({ namespace: 'shop', collector: 'agent', fingerprint: 'bbb', policy }),
+        ],
+        'aaa',
+      ),
+    ).toEqual(['observability', 'payments']);
   });
 });
