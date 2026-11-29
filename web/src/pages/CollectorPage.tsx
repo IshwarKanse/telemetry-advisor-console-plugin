@@ -21,7 +21,7 @@ import { LoadErrorState, NoFindingsState } from '../components/PageStates';
 import { SummaryCards } from '../components/SummaryCards';
 import { VolumeBar } from '../components/VolumeBar';
 import { useAdvisors, useRecommendations } from '../hooks/useAdvisorData';
-import { evidenceBases, rankRecommendations, summarize } from '../savings';
+import { rankRecommendations, summarize, summaryBases } from '../savings';
 
 const FLEET_PATH = '/observe/telemetry-advisor';
 
@@ -42,7 +42,8 @@ export default function CollectorPage() {
     [recommendations, collector],
   );
   const summary = useMemo(() => summarize(ranked), [ranked]);
-  const bases = useMemo(() => evidenceBases(ranked), [ranked]);
+  // The windows of the findings that the numbers sum: stale findings count in none of them.
+  const bases = useMemo(() => summaryBases(ranked), [ranked]);
   const current = ranked.find((rec) => rec.metadata?.name === selected) ?? ranked[0];
 
   const lastAnalysis = useMemo(() => {
@@ -68,7 +69,7 @@ export default function CollectorPage() {
           <SummaryCards summary={summary} bases={bases} />
         </StackItem>
         <StackItem>
-          <VolumeBar summary={summary} bases={bases} />
+          <VolumeBar summary={summary} bases={bases.volume} />
         </StackItem>
         <StackItem>
           <FindingsTable
@@ -120,7 +121,7 @@ export default function CollectorPage() {
             </>
           )}
           <FlexItem>
-            <EvidenceBasis bases={bases} />
+            <EvidenceBasis bases={bases.volume} />
           </FlexItem>
         </Flex>
       </PageSection>

@@ -11,6 +11,17 @@ export type Summary = {
 /** The window and sample percentage that an estimate comes from. */
 export type EvidenceBasis = Pick<RecEvidence, 'window' | 'samplePercent'>;
 
+/**
+ * The windows and sample percentages of the findings that each summary number sums: the volume
+ * (and the bar) the findings that are still seen, "could be saved" and the open count the proposed
+ * ones, "dropped by policies" the applied ones.
+ */
+export type SummaryBases = {
+  volume: EvidenceBasis[];
+  proposed: EvidenceBasis[];
+  applied: EvidenceBasis[];
+};
+
 /** Percentages of the total volume, which add up to 100. */
 export type VolumeSegments = { dropped: number; proposed: number; kept: number };
 
@@ -41,9 +52,15 @@ export function stateOf(rec: TelemetryRecommendation): string {
   return rec.status?.state || RecommendationState.Proposed;
 }
 
+/** Whether a recommendation is stale: its finding is no longer seen on the collector. */
+function isStale(rec: TelemetryRecommendation): boolean {
+  return stateOf(rec) === RecommendationState.Stale;
+}
+
 /**
  * Summarizes the recommendations of a collector: the estimated monthly volume of the proposed and
  * of the applied findings, the number of open (proposed) findings, and the total monthly volume.
+ * Stale recommendations describe findings that are no longer seen, so they count in none of these.
  *
  * sharePercent is a finding's share of the sampled bytes of its own signal, so the total is
  * estimated per signal with a pooled ratio, Σ estimatedBytesPerMonth / Σ sharePercent × 100 over
@@ -54,6 +71,9 @@ export function summarize(recs: TelemetryRecommendation[]): Summary {
   const summary: Summary = { totalBytes: 0, proposedBytes: 0, appliedBytes: 0, open: 0 };
   const signals = new Map<string, { bytes: number; share: number }>();
   for (const rec of recs) {
+    if (isStale(rec)) {
+      continue;
+    }
     const { estimatedBytesPerMonth, sharePercent } = rec.spec.evidence;
     const bytes = estimatedBytesPerMonth || 0;
     switch (stateOf(rec)) {
@@ -153,6 +173,15 @@ export function evidenceBases(recs: TelemetryRecommendation[]): EvidenceBasis[] 
   return [...seen.values()].sort(
     (a, b) => a.window.localeCompare(b.window) || a.samplePercent - b.samplePercent,
   );
+}
+
+/** The windows and sample percentages of the findings that each number of summarize sums. */
+export function summaryBases(recs: TelemetryRecommendation[]): SummaryBases {
+  return {
+    volume: evidenceBases(recs.filter((rec) => !isStale(rec))),
+    proposed: evidenceBases(recs.filter((rec) => stateOf(rec) === RecommendationState.Proposed)),
+    applied: evidenceBases(recs.filter((rec) => stateOf(rec) === RecommendationState.Applied)),
+  };
 }
 
 /**

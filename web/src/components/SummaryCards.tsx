@@ -1,20 +1,13 @@
 import { Card, CardBody, CardTitle, Content, Gallery, Stack } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
-import {
-  EvidenceBasis as Basis,
-  formatBytes,
-  formatCount,
-  percent,
-  Summary,
-  volumeBytes,
-} from '../savings';
+import { formatBytes, formatCount, percent, Summary, SummaryBases, volumeBytes } from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
 import './telemetry-advisor.css';
 
 type SummaryCardsProps = {
   summary: Summary;
-  /** The windows and sample percentages the numbers come from. */
-  bases: Basis[];
+  /** The windows and sample percentages of the findings that each number sums. */
+  bases: SummaryBases;
 };
 
 /** The four summary cards of a collector: volume, could be saved, dropped by policies, open findings. */
@@ -27,6 +20,7 @@ export function SummaryCards({ summary, bases }: SummaryCardsProps) {
     {
       title: t('Volume, 30 days'),
       value: t('about {{bytes}}', { bytes: formatBytes(total) }),
+      bases: bases.volume,
     },
     {
       title: t('Could be saved'),
@@ -34,6 +28,7 @@ export function SummaryCards({ summary, bases }: SummaryCardsProps) {
         bytes: formatBytes(summary.proposedBytes),
         percent: percent(summary.proposedBytes, total),
       }),
+      bases: bases.proposed,
     },
     {
       title: t('Dropped by policies'),
@@ -41,10 +36,12 @@ export function SummaryCards({ summary, bases }: SummaryCardsProps) {
         bytes: formatBytes(summary.appliedBytes),
         percent: percent(summary.appliedBytes, total),
       }),
+      bases: bases.applied,
     },
     {
       title: t('Open findings'),
       value: formatCount(summary.open, i18n.language),
+      bases: bases.proposed,
     },
   ];
 
@@ -56,7 +53,7 @@ export function SummaryCards({ summary, bases }: SummaryCardsProps) {
             <CardTitle>{card.title}</CardTitle>
             <CardBody>
               <div className="telemetry-advisor__card-value">{card.value}</div>
-              <EvidenceBasis bases={bases} />
+              <EvidenceBasis bases={card.bases} />
             </CardBody>
           </Card>
         ))}

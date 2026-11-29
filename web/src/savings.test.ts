@@ -7,6 +7,7 @@ import {
   rankRecommendations,
   sharedFindings,
   summarize,
+  summaryBases,
   volumeBytes,
   volumeSegments,
 } from './savings';
@@ -131,6 +132,19 @@ describe('summarize', () => {
     expect(summary.proposedBytes).toBe(0);
     expect(summary.appliedBytes).toBe(0);
     expect(summary.open).toBe(0);
+    expect(summary.totalBytes).toBe(0);
+  });
+
+  it('leaves stale findings out of the total volume', () => {
+    const summary = summarize([
+      rec('probes', 'Proposed', 40 * GB, 10),
+      rec('scrapes', 'Applied', 20 * GB, 5),
+      rec('old', 'Stale', 19 * GB, 1),
+    ]);
+
+    // 60 GB is 15% of 400 GB; the stale finding, no longer seen, does not count.
+    expect(summary.totalBytes).toBeCloseTo(400 * GB);
+    expect(volumeSegments(summary)).toEqual({ dropped: 5, proposed: 10, kept: 85 });
   });
 
   it('treats a finding without a state yet as proposed', () => {
@@ -198,6 +212,33 @@ describe('volumeSegments', () => {
       dropped: 0,
       proposed: 0,
       kept: 100,
+    });
+  });
+});
+
+describe('summaryBases', () => {
+  it('gives each number the windows and samples of the rows it sums', () => {
+    const bases = summaryBases([
+      recommendation({ fingerprint: 'p', window: '6h', samplePercent: 1 }),
+      recommendation({ fingerprint: 'a', state: 'Applied', window: '12h', samplePercent: 1 }),
+      recommendation({ fingerprint: 's', state: 'Stale', window: '22m', samplePercent: 20 }),
+    ]);
+
+    expect(bases).toEqual({
+      volume: [
+        { window: '12h', samplePercent: 1 },
+        { window: '6h', samplePercent: 1 },
+      ],
+      proposed: [{ window: '6h', samplePercent: 1 }],
+      applied: [{ window: '12h', samplePercent: 1 }],
+    });
+  });
+
+  it('has no bases when every finding is stale', () => {
+    expect(summaryBases([recommendation({ state: 'Stale' })])).toEqual({
+      volume: [],
+      proposed: [],
+      applied: [],
     });
   });
 });

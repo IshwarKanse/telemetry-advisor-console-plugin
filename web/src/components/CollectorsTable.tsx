@@ -7,11 +7,11 @@ import { TelemetryRecommendation } from '../model';
 import {
   appliedPolicyCount,
   collectorKey,
-  evidenceBases,
   formatBytes,
   formatCount,
   groupByCollector,
   percent,
+  summaryBases,
   volumeBytes,
 } from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
@@ -52,7 +52,7 @@ export function CollectorsTable({ recommendations }: CollectorsTableProps) {
           </Thead>
           <Tbody>
             {groups.map((group) => {
-              const bases = evidenceBases(group.recommendations);
+              const bases = summaryBases(group.recommendations);
               const total = volumeBytes(group.summary);
               return (
                 <Tr key={collectorKey(group.namespace, group.collector)}>
@@ -64,14 +64,14 @@ export function CollectorsTable({ recommendations }: CollectorsTableProps) {
                   <Td dataLabel={t('Project')}>{group.namespace}</Td>
                   <Td dataLabel={t('Volume, 30 days')}>
                     {t('about {{bytes}}', { bytes: formatBytes(total) })}
-                    <EvidenceBasis bases={bases} />
+                    <EvidenceBasis bases={bases.volume} />
                   </Td>
                   <Td dataLabel={t('Could save')}>
                     {t('about {{bytes}} · {{percent}}%', {
                       bytes: formatBytes(group.summary.proposedBytes),
                       percent: percent(group.summary.proposedBytes, total),
                     })}
-                    <EvidenceBasis bases={bases} />
+                    <EvidenceBasis bases={bases.proposed} />
                   </Td>
                   <Td dataLabel={t('Open findings')}>
                     {formatCount(group.summary.open, i18n.language)}

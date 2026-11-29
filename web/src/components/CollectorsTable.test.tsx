@@ -82,6 +82,39 @@ describe('CollectorsTable', () => {
     expect(policies(agentRow)).toBe('0');
   });
 
+  it('leaves stale findings out of the volume and shows the windows of the findings it sums', () => {
+    renderTable([
+      recommendation({ fingerprint: 'aaa', bytes: 49 * GB, share: 12, window: '6h' }),
+      recommendation({
+        fingerprint: 'bbb',
+        bytes: 29 * GB,
+        share: 7,
+        window: '12h',
+        state: 'Applied',
+        appliedBy: 'advisor-gw-bbb',
+      }),
+      recommendation({
+        fingerprint: 'ccc',
+        bytes: 19 * GB,
+        share: 1,
+        window: '22m',
+        samplePercent: 20,
+        state: 'Stale',
+      }),
+    ]);
+
+    const row = screen.getByRole('link', { name: 'gw' }).closest('tr') as HTMLElement;
+    const basis = (label: string) =>
+      (row.querySelector(`[data-label="${label}"] .telemetry-advisor__basis`) as HTMLElement)
+        .textContent;
+    // 78 GB over 19% of the logs; with the stale finding it would be 97 GB over 20%, 485 GB.
+    expect(within(row).getByText(/^about 411 GB/)).toBeTruthy();
+    expect(within(row).getByText(/^about 49 GB · 12%/)).toBeTruthy();
+    expect(basis('Volume, 30 days')).toBe('12h window · 1% sample; 6h window · 1% sample');
+    expect(basis('Could save')).toBe('6h window · 1% sample');
+    expect(row.textContent).not.toContain('22m');
+  });
+
   it('keeps collectors of the same name in different projects apart', () => {
     renderTable([
       recommendation({ namespace: 'observability', collector: 'gw' }),
