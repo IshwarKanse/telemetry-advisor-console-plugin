@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button, Content, Stack, StackItem, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
+import type { FindingChain } from '../chains';
 import {
   manifestForAll,
   namespacesForAll,
@@ -9,7 +10,12 @@ import {
   namespacesWithOneCollector,
 } from '../manifests';
 import { TelemetryRecommendation } from '../model';
-import { evidenceBases, formatBytes, sharedFindings } from '../savings';
+import {
+  evidenceBases,
+  formatBytes,
+  recommendationCollectorKey,
+  sharedFindingsCountedOnce,
+} from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
 import { ManifestModal } from './ManifestModal';
 import './telemetry-advisor.css';
@@ -17,11 +23,48 @@ import './telemetry-advisor.css';
 type SharedFindingsProps = {
   /** The recommendations to look for shared findings in. */
   recommendations: TelemetryRecommendation[];
+  /**
+   * The chains of the findings on connected collectors, from findingChains over the same
+   * recommendations. None when the connections are not known.
+   */
+  chains?: FindingChain[];
 };
 
-/** The namespace of a <namespace>/<collector> key. */
-function namespaceOf(key: string): string {
-  return key.slice(0, key.indexOf('/'));
+const NO_CHAINS: FindingChain[] = [];
+
+/**
+ * What a row offers. "all": the manifest for all of recs, the recommendations of the finding (or
+ * of the first collectors of its chain), in the namespaces where they qualify. "first": the own
+ * manifest of the only first collector of the finding's chain.
+ */
+type RowAction =
+  | {
+      kind: 'all';
+      recs: TelemetryRecommendation[];
+      covered: string[];
+      differing: string[];
+      single: string[];
+    }
+  | { kind: 'first'; rec: TelemetryRecommendation };
+
+/**
+ * The action of the finding whose manifest is open, while it still offers the kind of manifest
+ * that was opened: its own manifest, or a manifest for all that some namespace qualifies for.
+ */
+function openedAction(
+  opened: { fingerprint: string; kind: RowAction['kind'] } | undefined,
+  actions: Map<string, RowAction>,
+): RowAction | undefined {
+  const action = opened && actions.get(opened.fingerprint);
+  if (!action || action.kind !== opened?.kind) {
+    return undefined;
+  }
+  return action.kind === 'first' || action.covered.length > 0 ? action : undefined;
+}
+
+/** The names of the recommendations' collectors, each once, in their order. */
+function collectorNames(recs: TelemetryRecommendation[]): string {
+  return [...new Set(recs.map((rec) => rec.spec.collectorRef))].join(', ');
 }
 
 /**
@@ -31,56 +74,100 @@ function namespaceOf(key: string): string {
  * the same thing (whatever their id, name and description). It is offered when some namespace
  * qualifies. In a namespace where the collectors were proposed different policies, or where only
  * one collector has the finding, each collector's manifest is on its page.
+ *
+ * A finding on connected collectors (a chain) is advised to be dropped at its first collectors,
+ * which removes it from the collectors after them; its volume counts only on the first
+ * collectors. With one first collector, the row offers that collector's own manifest; with
+ * several, the manifest for all of the first collectors only.
  */
-export function SharedFindings({ recommendations }: SharedFindingsProps) {
+export function SharedFindings({ recommendations, chains = NO_CHAINS }: SharedFindingsProps) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
-  const findings = useMemo(() => sharedFindings(recommendations), [recommendations]);
-  const [openFingerprint, setOpenFingerprint] = useState<string>();
+  const findings = useMemo(
+    () => sharedFindingsCountedOnce(recommendations, chains),
+    [recommendations, chains],
+  );
+  const chainOf = useMemo(
+    () => new Map(chains.map((chain) => [chain.fingerprint, chain])),
+    [chains],
+  );
+  const [opened, setOpened] = useState<{ fingerprint: string; kind: RowAction['kind'] }>();
 
-  // For each finding, the namespaces where the collectors were proposed different policies, and
+  // For each finding, what its row offers: for a finding on parallel collectors or on several
+  // first collectors, the namespaces where the collectors were proposed different policies, and
   // whether to offer a manifest for all.
   const actions = useMemo(
     () =>
       new Map(
-        findings.map((finding) => [
-          finding.fingerprint,
-          {
-            covered: namespacesForAll(recommendations, finding.fingerprint),
-            differing: namespacesWithDifferentPolicies(recommendations, finding.fingerprint),
-            single: namespacesWithOneCollector(recommendations, finding.fingerprint),
-          },
-        ]),
+        findings.map((finding): [string, RowAction] => {
+          const { fingerprint } = finding;
+          const first = chainOf.get(fingerprint)?.first;
+          if (first?.length === 1) {
+            return [fingerprint, { kind: 'first', rec: first[0] }];
+          }
+          const recs =
+            first ?? recommendations.filter((rec) => rec.spec.fingerprint === fingerprint);
+          return [
+            fingerprint,
+            {
+              kind: 'all',
+              recs,
+              covered: namespacesForAll(recs, fingerprint),
+              differing: namespacesWithDifferentPolicies(recs, fingerprint),
+              single: namespacesWithOneCollector(recs, fingerprint),
+            },
+          ];
+        }),
       ),
-    [findings, recommendations],
+    [findings, chainOf, recommendations],
   );
 
   // The open manifest follows the recommendations as they are watched: when its finding no longer
-  // qualifies for a policy for all, the dialog closes rather than show another or an empty one.
-  const open = findings.find(
-    (finding) =>
-      finding.fingerprint === openFingerprint &&
-      (actions.get(finding.fingerprint)?.covered.length ?? 0) > 0,
-  );
-  if (openFingerprint !== undefined && !open) {
-    setOpenFingerprint(undefined);
+  // offers the same kind of manifest, or no longer qualifies for a policy for all, the dialog
+  // closes rather than show another or an empty one.
+  const shown = openedAction(opened, actions);
+  if (opened !== undefined && !shown) {
+    setOpened(undefined);
   }
+  const openFingerprint = shown ? opened?.fingerprint : undefined;
 
-  const manifest = useMemo(
-    () => (open ? manifestForAll(recommendations, open.fingerprint) : ''),
-    [open, recommendations],
-  );
+  const manifest = useMemo(() => {
+    if (!shown || openFingerprint === undefined) {
+      return '';
+    }
+    return shown.kind === 'first'
+      ? shown.rec.spec.manifest
+      : manifestForAll(shown.recs, openFingerprint);
+  }, [shown, openFingerprint]);
 
   let note: string | undefined;
-  if (open) {
+  let name = '';
+  let noteDetail: string | undefined;
+  if (shown?.kind === 'first') {
+    const { rec } = shown;
+    name = rec.metadata?.name ?? rec.spec.policy.id;
+    note = t('One policy that targets {{collectors}}.', {
+      collectors: recommendationCollectorKey(rec),
+    });
+  } else if (shown?.kind === 'all') {
     // The collectors of the namespaces that the manifest has a policy for.
-    const namespaces = actions.get(open.fingerprint)?.covered ?? [];
-    const covered = open.collectors.filter((key) => namespaces.includes(namespaceOf(key)));
+    const { recs, covered: namespaces } = shown;
+    const covered = [
+      ...new Set(
+        recs
+          .filter((rec) => namespaces.includes(rec.metadata?.namespace ?? ''))
+          .map(recommendationCollectorKey),
+      ),
+    ].sort();
+    name = `${openFingerprint}-all`;
     note =
-      new Set(covered.map(namespaceOf)).size > 1
+      namespaces.length > 1
         ? t(
             'A TelemetryPolicy is namespaced and applies only to collectors in its own project, so this manifest has one policy per project.',
           )
         : t('One policy that targets {{collectors}}.', { collectors: covered.join(', ') });
+    noteDetail = t(
+      'It is not linked to a single recommendation, so it is not tracked as Applied on any one recommendation.',
+    );
   }
 
   return (
@@ -106,18 +193,32 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
               </Thead>
               <Tbody>
                 {findings.map((finding) => {
+                  const chain = chainOf.get(finding.fingerprint);
+                  // The volume counts only the first collectors of a chain, so its basis does too.
                   const bases = evidenceBases(
-                    recommendations.filter((rec) => rec.spec.fingerprint === finding.fingerprint),
+                    chain?.first ??
+                      recommendations.filter((rec) => rec.spec.fingerprint === finding.fingerprint),
                   );
+                  const action = actions.get(finding.fingerprint);
                   const {
                     covered = [],
                     differing: excluded = [],
                     single = [],
-                  } = actions.get(finding.fingerprint) ?? {};
+                  } = action?.kind === 'all' ? action : {};
                   const offered = covered.length > 0;
                   return (
                     <Tr key={finding.fingerprint}>
-                      <Td dataLabel={t('Finding')}>{finding.title}</Td>
+                      <Td dataLabel={t('Finding')}>
+                        {finding.title}
+                        {chain && (
+                          <div className="telemetry-advisor__basis">
+                            {t('Drop at {{first}}: also removes it from {{copies}}', {
+                              first: collectorNames(chain.first),
+                              copies: collectorNames(chain.copies),
+                            })}
+                          </div>
+                        )}
+                      </Td>
                       <Td dataLabel={t('Collectors')}>
                         {t('{{n}} collectors', { n: finding.collectors.length })}
                         <div className="telemetry-advisor__basis">
@@ -129,10 +230,22 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
                         <EvidenceBasis bases={bases} />
                       </Td>
                       <Td isActionCell>
+                        {action?.kind === 'first' && (
+                          <Button
+                            variant="secondary"
+                            onClick={() =>
+                              setOpened({ fingerprint: finding.fingerprint, kind: 'first' })
+                            }
+                          >
+                            {t('Get manifest')}
+                          </Button>
+                        )}
                         {offered && (
                           <Button
                             variant="secondary"
-                            onClick={() => setOpenFingerprint(finding.fingerprint)}
+                            onClick={() =>
+                              setOpened({ fingerprint: finding.fingerprint, kind: 'all' })
+                            }
                           >
                             {t('Get manifest for all')}
                           </Button>
@@ -153,7 +266,7 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
                             )}
                           </div>
                         )}
-                        {!offered && (
+                        {action?.kind === 'all' && !offered && (
                           <div className="telemetry-advisor__basis">
                             {excluded.length > 0
                               ? t(
@@ -173,23 +286,25 @@ export function SharedFindings({ recommendations }: SharedFindingsProps) {
           </StackItem>
           <StackItem>
             <Content component="small">
-              {t(
-                'The volume adds up the estimates of each collector. When one collector forwards to another, the same records count on both.',
-              )}
+              {chains.length > 0
+                ? t(
+                    'The volume adds up the estimates of each collector, but counts a finding on connected collectors once, at the first collectors: the collectors after them receive the same records.',
+                  )
+                : t(
+                    'The volume adds up the estimates of each collector. When one collector forwards to another, the same records count on both.',
+                  )}
             </Content>
           </StackItem>
         </>
       )}
-      {open && (
+      {shown && (
         <ManifestModal
-          name={`${open.fingerprint}-all`}
+          name={name}
           manifest={manifest}
           note={note}
-          noteDetail={t(
-            'It is not linked to a single recommendation, so it is not tracked as Applied on any one recommendation.',
-          )}
+          noteDetail={noteDetail}
           isOpen
-          onClose={() => setOpenFingerprint(undefined)}
+          onClose={() => setOpened(undefined)}
         />
       )}
     </Stack>

@@ -64,3 +64,81 @@
 .telemetry-advisor__note {
   margin-bottom: var(--pf-t--global--spacer--md);
 }
+
+.telemetry-advisor__pipeline {
+  overflow-x: auto;
+}
+
+.telemetry-advisor__pipeline-svg {
+  display: block;
+}
+
+.telemetry-advisor__pipeline-box {
+  fill: var(--pf-t--global--background--color--primary--default);
+  stroke: var(--pf-t--global--border--color--default);
+  stroke-width: 1;
+}
+
+.telemetry-advisor__pipeline-box--plain {
+  fill: var(--pf-t--global--background--color--secondary--default);
+}
+
+.telemetry-advisor__pipeline-node--focus .telemetry-advisor__pipeline-box {
+  stroke: var(--pf-t--global--color--brand--default);
+  stroke-width: 3;
+}
+
+.telemetry-advisor__pipeline-link:hover .telemetry-advisor__pipeline-box,
+.telemetry-advisor__pipeline-link:focus .telemetry-advisor__pipeline-box {
+  stroke: var(--pf-t--global--border--color--hover);
+  stroke-width: 2;
+}
+
+.telemetry-advisor__pipeline-link {
+  text-decoration: none;
+}
+
+.telemetry-advisor__pipeline-name {
+  fill: var(--pf-t--global--text--color--link--default);
+  font-size: var(--pf-t--global--font--size--body--default);
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.telemetry-advisor__pipeline-link:hover .telemetry-advisor__pipeline-name,
+.telemetry-advisor__pipeline-link:focus .telemetry-advisor__pipeline-name {
+  text-decoration: underline;
+}
+
+.telemetry-advisor__pipeline-text {
+  fill: var(--pf-t--global--text--color--regular);
+  font-size: var(--pf-t--global--font--size--body--sm);
+}
+
+.telemetry-advisor__pipeline-subtle {
+  fill: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--body--sm);
+}
+
+.telemetry-advisor__pipeline-edge {
+  fill: none;
+  stroke: var(--pf-t--global--icon--color--subtle);
+  stroke-width: 1.5;
+}
+
+.telemetry-advisor__pipeline-edge--back {
+  stroke-dasharray: 6 4;
+}
+
+.telemetry-advisor__pipeline-arrow {
+  fill: var(--pf-t--global--icon--color--subtle);
+}
+
+/* The label is outlined in the background colour, so it stays readable over an arrow. */
+.telemetry-advisor__pipeline-signals {
+  fill: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--body--sm);
+  paint-order: stroke;
+  stroke: var(--pf-t--global--background--color--primary--default);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}

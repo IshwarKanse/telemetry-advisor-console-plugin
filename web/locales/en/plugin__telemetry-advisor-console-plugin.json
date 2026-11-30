@@ -78,5 +78,18 @@
   "Telemetry advisor": "Telemetry advisor",
   "Collector: {{collector}} ({{namespace}})": "Collector: {{collector}} ({{namespace}})",
   "Analysed": "Analysed",
-  "Collectors with findings in all projects.": "Collectors with findings in all projects."
+  "Collectors with findings in all projects.": "Collectors with findings in all projects.",
+  "Pipeline": "Pipeline",
+  "Collector connections are not shown: you cannot list OpenTelemetryCollectors": "Collector connections are not shown: you cannot list OpenTelemetryCollectors",
+  "From": "From",
+  "To": "To",
+  "Volume ≈ {{bytes}}": "Volume ≈ {{bytes}}",
+  "Could save {{bytes}}": "Could save {{bytes}}",
+  "{{n}} findings": "{{n}} findings",
+  "{{n}} policies": "{{n}} policies",
+  "No findings": "No findings",
+  "{{from}} → {{to}}: {{signals}}": "{{from}} → {{to}}: {{signals}}",
+  "A dashed arrow closes a cycle: these collectors send to each other.": "A dashed arrow closes a cycle: these collectors send to each other.",
+  "Drop at {{first}}: also removes it from {{copies}}": "Drop at {{first}}: also removes it from {{copies}}",
+  "The volume adds up the estimates of each collector, but counts a finding on connected collectors once, at the first collectors: the collectors after them receive the same records.": "The volume adds up the estimates of each collector, but counts a finding on connected collectors once, at the first collectors: the collectors after them receive the same records."
 }

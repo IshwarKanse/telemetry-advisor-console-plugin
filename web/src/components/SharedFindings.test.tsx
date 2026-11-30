@@ -2,8 +2,27 @@
  * @jest-environment jsdom
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { GB, logPolicy, recommendation } from '../test-fixtures';
+import { findingChains } from '../chains';
+import { collectorResource, GB, logPolicy, recommendation } from '../test-fixtures';
+import { buildTopology } from '../topology';
 import { SharedFindings } from './SharedFindings';
+
+const NS = 'observability';
+
+/** Both agents export to the gateway. */
+const pipeline = buildTopology(
+  [
+    collectorResource(NS, 'otel-agent-shop', 'otel-gateway'),
+    collectorResource(NS, 'otel-agent-payments', 'otel-gateway'),
+    collectorResource(NS, 'otel-gateway'),
+  ],
+  [],
+);
+
+const SUMMED =
+  'The volume adds up the estimates of each collector. When one collector forwards to another, the same records count on both.';
+const COUNTED_ONCE =
+  'The volume adds up the estimates of each collector, but counts a finding on connected collectors once, at the first collectors: the collectors after them receive the same records.';
 
 describe('SharedFindings', () => {
   const recs = [
@@ -229,6 +248,138 @@ describe('SharedFindings', () => {
     expect(dialog.textContent).not.toContain('payments');
     expect(
       within(dialog).getByText('One policy that targets observability/agent, observability/gw.'),
+    ).toBeTruthy();
+  });
+
+  it('says that the same records count on each collector when there are no chains', () => {
+    render(<SharedFindings recommendations={recs} />);
+
+    expect(screen.getByText(SUMMED)).toBeTruthy();
+  });
+
+  describe('with a finding on an agent and on the gateway it exports to', () => {
+    const agentRec = recommendation({
+      collector: 'otel-agent-shop',
+      fingerprint: 'fp1',
+      title: 'Probe logs',
+      bytes: 2 * GB,
+    });
+    const gatewayRec = recommendation({
+      collector: 'otel-gateway',
+      fingerprint: 'fp1',
+      title: 'Probe logs',
+      bytes: 3 * GB,
+    });
+    const chained = [gatewayRec, agentRec];
+    const chains = findingChains(chained, pipeline);
+
+    it('advises dropping it at the agent and counts its volume once', () => {
+      render(<SharedFindings recommendations={chained} chains={chains} />);
+
+      expect(
+        screen.getByText('Drop at otel-agent-shop: also removes it from otel-gateway'),
+      ).toBeTruthy();
+      expect(screen.getByText('2 collectors')).toBeTruthy();
+      expect(screen.getByText(/^about 2 GB/)).toBeTruthy();
+      expect(screen.queryByText(/^about 5 GB/)).toBeNull();
+      expect(screen.getByText(COUNTED_ONCE)).toBeTruthy();
+      expect(screen.queryByText(SUMMED)).toBeNull();
+    });
+
+    it("offers the agent's own manifest, not a manifest for all", () => {
+      render(<SharedFindings recommendations={chained} chains={chains} />);
+
+      expect(screen.queryByRole('button', { name: 'Get manifest for all' })).toBeNull();
+      expect(screen.queryByText(/get each collector's manifest from its page/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
+
+      const dialog = screen.getByRole('dialog');
+      expect(dialog.textContent).toContain(agentRec.spec.manifest);
+      expect(dialog.textContent).not.toContain('advisor-otel-gateway-fp1');
+      expect(
+        within(dialog).getByText('One policy that targets observability/otel-agent-shop.'),
+      ).toBeTruthy();
+      expect(
+        within(dialog).queryByText(
+          'It is not linked to a single recommendation, so it is not tracked as Applied on any one recommendation.',
+        ),
+      ).toBeNull();
+    });
+
+    it("downloads the agent's manifest under its recommendation's name", () => {
+      Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:x'), revokeObjectURL: jest.fn() });
+      const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+      render(<SharedFindings recommendations={chained} chains={chains} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Download' }));
+
+      expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe(
+        'otel-agent-shop-fp1.yaml',
+      );
+      click.mockRestore();
+    });
+
+    it('keeps a finding on parallel agents as before', () => {
+      const parallel = [
+        recommendation({ collector: 'otel-agent-shop', fingerprint: 'fp2', title: 'Chatty info' }),
+        recommendation({
+          collector: 'otel-agent-payments',
+          fingerprint: 'fp2',
+          title: 'Chatty info',
+        }),
+      ];
+      const recommendations = [...chained, ...parallel];
+      render(
+        <SharedFindings
+          recommendations={recommendations}
+          chains={findingChains(recommendations, pipeline)}
+        />,
+      );
+
+      const row = screen.getByText('Chatty info').closest('tr') as HTMLElement;
+      expect(within(row).getByText(/^about 20 GB/)).toBeTruthy();
+      expect(within(row).queryByText(/Drop at/)).toBeNull();
+      fireEvent.click(within(row).getByRole('button', { name: 'Get manifest for all' }));
+      const dialog = screen.getByRole('dialog');
+      expect(dialog.textContent).toContain("name: 'advisor-fp2'");
+      expect(
+        within(dialog).getByText(
+          'One policy that targets observability/otel-agent-payments, observability/otel-agent-shop.',
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it('offers a manifest for all of the first collectors only when two agents feed the gateway', () => {
+    const recommendations = [
+      recommendation({ collector: 'otel-agent-shop', fingerprint: 'fp1', bytes: 2 * GB }),
+      recommendation({ collector: 'otel-agent-payments', fingerprint: 'fp1', bytes: 4 * GB }),
+      recommendation({ collector: 'otel-gateway', fingerprint: 'fp1', bytes: 9 * GB }),
+    ];
+    render(
+      <SharedFindings
+        recommendations={recommendations}
+        chains={findingChains(recommendations, pipeline)}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'Drop at otel-agent-payments, otel-agent-shop: also removes it from otel-gateway',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('3 collectors')).toBeTruthy();
+    expect(screen.getByText(/^about 6 GB/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest for all' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain("- name: 'otel-agent-payments'");
+    expect(dialog.textContent).toContain("- name: 'otel-agent-shop'");
+    expect(dialog.textContent).not.toContain("- name: 'otel-gateway'");
+    expect(
+      within(dialog).getByText(
+        'One policy that targets observability/otel-agent-payments, observability/otel-agent-shop.',
+      ),
     ).toBeTruthy();
   });
 });
