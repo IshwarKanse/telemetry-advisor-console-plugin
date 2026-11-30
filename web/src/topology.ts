@@ -41,14 +41,15 @@ function typeOf(id: string): string {
 }
 
 /**
- * The host of an exporter endpoint or output URL, without scheme, path and port. A gRPC target
- * such as dns:///host:4317 gives its host too.
+ * The host of an exporter endpoint or output URL, without scheme, user and password, path and
+ * port. A gRPC target such as dns:///host:4317 gives its host too.
  */
 export function endpointHost(endpoint: string): string | undefined {
   const scheme = endpoint.indexOf('://');
   const rest = scheme >= 0 ? endpoint.slice(scheme + 3) : endpoint;
   const authority = rest.replace(/^\/+/, '').split(/[/?#]/)[0];
-  return authority.replace(/:\d*$/, '') || undefined;
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
+  return hostPort.replace(/:\d*$/, '') || undefined;
 }
 
 /**
@@ -150,8 +151,9 @@ export function buildTopology(
         if (!Object.prototype.hasOwnProperty.call(exporters, exporterId)) {
           continue;
         }
-        const endpoint = exporters[exporterId]?.endpoint;
-        const host = endpoint ? endpointHost(endpoint) : undefined;
+        // The config is free-form, so an endpoint that is not a string counts as none.
+        const endpoint: unknown = exporters[exporterId]?.endpoint;
+        const host = typeof endpoint === 'string' ? endpointHost(endpoint) : undefined;
         let to =
           host && OTLP_EXPORTER_TYPES.has(typeOf(exporterId))
             ? collectorForHost(host, namespace, collectorKeys)

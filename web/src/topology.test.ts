@@ -106,6 +106,12 @@ describe('endpointHost', () => {
   it('returns undefined for an empty endpoint', () => {
     expect(endpointHost('')).toBeUndefined();
   });
+
+  it('drops the user and password of the URL', () => {
+    expect(endpointHost('http://user:pass@otel-gateway-collector.observability.svc:4318')).toBe(
+      'otel-gateway-collector.observability.svc',
+    );
+  });
 });
 
 describe('collectorForHost', () => {
@@ -274,6 +280,54 @@ describe('buildTopology', () => {
     ]);
   });
 
+  it('makes a backend with no host of an exporter whose endpoint is not a string', () => {
+    // The config is free-form YAML, so `endpoint: 4317` parses to a number.
+    const exporters = { otlp: { endpoint: 4317 } } as unknown as CollectorConfig['exporters'];
+    const build = () =>
+      buildTopology(
+        [
+          collector('observability', 'otel-agent-shop', {
+            exporters,
+            service: { pipelines: { traces: { exporters: ['otlp'] } } },
+          }),
+        ],
+        [],
+      );
+
+    expect(build).not.toThrow();
+    expect(build().nodes).toContainEqual({
+      key: 'backend:observability/otel-agent-shop:otlp',
+      kind: 'backend',
+      label: 'otlp',
+    });
+    expect(build().edges).toEqual([
+      {
+        from: AGENT_SHOP,
+        to: 'backend:observability/otel-agent-shop:otlp',
+        signals: ['traces'],
+      },
+    ]);
+  });
+
+  it('never puts the user and password of an endpoint URL in a label', () => {
+    const topology = buildTopology(
+      [
+        collector('observability', 'otel-agent-shop', {
+          exporters: { otlphttp: { endpoint: 'https://user:pass@tempo.example.com:4318' } },
+          service: { pipelines: { traces: { exporters: ['otlphttp'] } } },
+        }),
+      ],
+      [],
+    );
+
+    expect(topology.nodes).toContainEqual({
+      key: 'backend:observability/otel-agent-shop:otlphttp',
+      kind: 'backend',
+      label: 'otlphttp → tempo.example.com',
+    });
+    expect(JSON.stringify(topology)).not.toContain('user:pass');
+  });
+
   it('skips a connector named in a pipeline exporters list', () => {
     const topology = buildTopology(
       [
@@ -373,6 +427,36 @@ describe('layerOf', () => {
         [AGENT_SHOP, 0],
         [GATEWAY, 1],
         ['source:openshift-logging/instance', 0],
+      ]),
+    );
+  });
+
+  it('places a node by its longest path: c is after b when a → c and a → b → c', () => {
+    const topology = buildTopology(
+      [
+        collector('observability', 'a', {
+          exporters: {
+            'otlp/b': { endpoint: 'b-collector:4317' },
+            'otlp/c': { endpoint: 'c-collector:4317' },
+          },
+          service: { pipelines: { traces: { exporters: ['otlp/b', 'otlp/c'] } } },
+        }),
+        link('b', 'c'),
+        link('c'),
+      ],
+      [],
+    );
+
+    expect(topology.edges.map(({ from, to }) => [from, to])).toEqual([
+      ['observability/a', 'observability/b'],
+      ['observability/a', 'observability/c'],
+      ['observability/b', 'observability/c'],
+    ]);
+    expect(layerOf(topology)).toEqual(
+      new Map([
+        ['observability/a', 0],
+        ['observability/b', 1],
+        ['observability/c', 2],
       ]),
     );
   });
