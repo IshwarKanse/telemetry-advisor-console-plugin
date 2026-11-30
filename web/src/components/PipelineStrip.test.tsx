@@ -105,6 +105,28 @@ describe('PipelineStrip', () => {
     expect(within(shop).getByText('0 policies')).toBeTruthy();
   });
 
+  it('counts one finding and one policy in the singular', () => {
+    render(
+      <MemoryRouter>
+        <PipelineStrip
+          topology={pipeline()}
+          summaries={{
+            ...summaries,
+            [SHOP]: { totalBytes: 20 * GB, proposedBytes: 2 * GB, appliedBytes: 1 * GB, open: 1 },
+          }}
+          policies={{ ...policies, [SHOP]: 1 }}
+        />
+      </MemoryRouter>,
+    );
+
+    const shop = screen.getByRole('listitem', { name: 'otel-agent-shop' });
+    expect(within(shop).getByText('1 finding')).toBeTruthy();
+    expect(within(shop).getByText('1 policy')).toBeTruthy();
+    const gateway = screen.getByRole('listitem', { name: 'otel-gateway' });
+    expect(within(gateway).getByText('4 findings')).toBeTruthy();
+    expect(within(gateway).getByText('2 policies')).toBeTruthy();
+  });
+
   it('says that a collector without recommendations has no findings', () => {
     renderStrip(pipeline());
 
@@ -135,6 +157,17 @@ describe('PipelineStrip', () => {
     expect(screen.queryByRole('figure')).toBeNull();
   });
 
+  it('still draws 10 collectors, not a table', () => {
+    const agents = Array.from({ length: 9 }, (_, i) =>
+      collectorResource(NS, `agent-${i}`, 'otel-gateway'),
+    );
+    renderStrip(buildTopology([...agents, collectorResource(NS, 'otel-gateway')], []));
+
+    const figure = screen.getByRole('figure', { name: 'Pipeline' });
+    expect(within(figure).getAllByRole('link')).toHaveLength(10);
+    expect(screen.queryByRole('grid')).toBeNull();
+  });
+
   it('draws only what feeds the focused collector and where it sends, and highlights it', () => {
     renderStrip(pipeline(collectorResource(NS, 'otel-unrelated')), GATEWAY);
 
@@ -144,12 +177,19 @@ describe('PipelineStrip', () => {
       ['debug'],
     ]);
     expect(screen.queryByText('otel-unrelated')).toBeNull();
-    expect(screen.getByRole('listitem', { name: 'otel-gateway' }).getAttribute('class')).toContain(
-      'telemetry-advisor__pipeline-node--focus',
-    );
-    expect(
-      screen.getByRole('listitem', { name: 'otel-agent-shop' }).getAttribute('class'),
-    ).not.toContain('telemetry-advisor__pipeline-node--focus');
+    const gateway = screen.getByRole('listitem', { name: 'otel-gateway' });
+    const shop = screen.getByRole('listitem', { name: 'otel-agent-shop' });
+    expect(gateway.getAttribute('class')).toContain('telemetry-advisor__pipeline-node--focus');
+    expect(shop.getAttribute('class')).not.toContain('telemetry-advisor__pipeline-node--focus');
+    // Assistive technology is told which box is the collector of the page.
+    expect(gateway.getAttribute('aria-current')).toBe('true');
+    expect(shop.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('marks no box as current without a focus', () => {
+    const { container } = renderStrip(pipeline());
+
+    expect(container.querySelectorAll('[aria-current]')).toHaveLength(0);
   });
 
   it('leaves out the other agent and OpenShift Logging when an agent is focused', () => {

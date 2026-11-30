@@ -1,14 +1,20 @@
 // Initialises i18next for the unit tests the way the console does, so that t() interpolates
-// values and keys that contain ':' or '.' are kept whole.
+// values and keys that contain ':' or '.' are kept whole. The English strings are loaded, so that
+// counts take their plural forms (key_one, key_other) from the locale file as in the console.
 import { createInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
+
+// A require, because ts-jest compiles to CommonJS without esModuleInterop, so a default import of
+// the JSON would be undefined.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const en = require('../locales/en/plugin__telemetry-advisor-console-plugin.json');
 
 const i18n = createInstance();
 
 void i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
-  resources: {},
+  resources: { en: { 'plugin__telemetry-advisor-console-plugin': en } },
   keySeparator: false,
   nsSeparator: '~',
   interpolation: { escapeValue: false },

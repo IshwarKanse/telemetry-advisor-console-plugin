@@ -359,17 +359,19 @@ export function PipelineStrip({ topology, summaries, policies, focus }: Pipeline
 
   const { columns, edges, width, height } = placed;
   const hasBack = drawn.edges.some((edge) => edge.back);
-  const count = (n: number) => formatCount(n, i18n.language);
+  const formatted = (n: number) => formatCount(n, i18n.language);
 
   const line = (index: number) => PADDING + 14 + index * LINE_HEIGHT;
   const collectorText = (node: TopologyNode) => {
     const summary = summaries[node.key];
+    const applied = policies[node.key] ?? 0;
+    // count picks the plural form (key_one, key_other); n is the number as shown.
     const details = summary
       ? [
           t('Volume ≈ {{bytes}}', { bytes: formatBytes(volumeBytes(summary)) }),
           t('Could save {{bytes}}', { bytes: formatBytes(summary.proposedBytes) }),
-          t('{{n}} findings', { n: count(summary.open) }),
-          t('{{n}} policies', { n: count(policies[node.key] ?? 0) }),
+          t('{{n}} findings', { count: summary.open, n: formatted(summary.open) }),
+          t('{{n}} policies', { count: applied, n: formatted(applied) }),
         ]
       : [t('No findings')];
     return (
@@ -466,6 +468,7 @@ export function PipelineStrip({ topology, summaries, policies, focus }: Pipeline
                   <g
                     role="listitem"
                     aria-label={node.label}
+                    aria-current={node.key === focus ? 'true' : undefined}
                     key={node.key}
                     transform={`translate(${x} ${y})`}
                     className={
