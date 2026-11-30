@@ -1,8 +1,9 @@
 /**
  * @jest-environment jsdom
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { TelemetryRecommendation } from '../model';
+import { recommendation as collectorRecommendation } from '../test-fixtures';
 import { FindingDetail } from './FindingDetail';
 
 const manifest = `apiVersion: opentelemetry.io/v1alpha1
@@ -107,5 +108,70 @@ describe('FindingDetail', () => {
     expect(dialog.textContent).toContain('kind: TelemetryPolicy');
     expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
+  });
+
+  describe('on a downstream copy of a finding', () => {
+    const ADVICE =
+      'This data also passes through otel-agent-shop. Dropping it there removes it here too, and from every collector after it.';
+    const agentRec = collectorRecommendation({
+      collector: 'otel-agent-shop',
+      fingerprint: 'abc123',
+    });
+    const paymentsRec = collectorRecommendation({
+      collector: 'otel-agent-payments',
+      fingerprint: 'abc123',
+    });
+
+    it('says that the data also passes through the first collector', () => {
+      render(<FindingDetail recommendation={recommendation()} firsts={[agentRec]} />);
+
+      expect(screen.getByText(ADVICE)).toBeTruthy();
+    });
+
+    it("opens the first collector's manifest, titled with that collector", () => {
+      Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:x'), revokeObjectURL: jest.fn() });
+      const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+      render(<FindingDetail recommendation={recommendation()} firsts={[agentRec]} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Manifest for otel-agent-shop' });
+      expect(dialog.textContent).toContain(agentRec.spec.manifest);
+      expect(dialog.textContent).not.toContain('drop-readiness-probe-logs');
+      expect(
+        within(dialog).getByText('One policy that targets observability/otel-agent-shop.'),
+      ).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
+      expect((click.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe(
+        'otel-agent-shop-abc123.yaml',
+      );
+      click.mockRestore();
+    });
+
+    it('offers one manifest per first collector when there are several', () => {
+      render(<FindingDetail recommendation={recommendation()} firsts={[paymentsRec, agentRec]} />);
+
+      expect(
+        screen.getByText(
+          'This data also passes through otel-agent-payments, otel-agent-shop. Dropping it there removes it here too, and from every collector after it.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Get manifest' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Get manifest for otel-agent-shop' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Get manifest for otel-agent-payments' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Manifest for otel-agent-payments' });
+      expect(dialog.textContent).toContain(paymentsRec.spec.manifest);
+      expect(dialog.textContent).not.toContain(agentRec.spec.manifest);
+    });
+
+    it('behaves as before without first collectors', () => {
+      render(<FindingDetail recommendation={recommendation()} firsts={[]} />);
+
+      expect(screen.queryByText(/also passes through/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
+      const dialog = screen.getByRole('dialog', { name: 'TelemetryPolicy manifest' });
+      expect(dialog.textContent).toContain('name: drop-readiness-probe-logs');
+    });
   });
 });

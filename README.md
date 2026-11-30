@@ -40,9 +40,57 @@ The plugin never creates or changes resources.
   one recommendation.
 
 The plugin reads `TelemetryRecommendation` and `TelemetryAdvisor`
-(`opentelemetry.io/v1alpha1`) straight from the Kubernetes API through the console,
-with the permissions of the signed-in user. It has no backend of its own: the Go
-server in this repository only serves the built files over HTTPS.
+(`opentelemetry.io/v1alpha1`), and `OpenTelemetryCollector` and `ClusterLogForwarder`
+for the connections between collectors, straight from the Kubernetes API through the
+console, with the permissions of the signed-in user. It has no backend of its own: the
+Go server in this repository only serves the built files over HTTPS.
+
+## Connected collectors
+
+Collectors often send to each other, for example agents that forward to a gateway. The
+plugin finds these connections in the collectors' configuration: an `otlp`,
+`otlp_grpc`, `otlphttp` or `otlp_http` exporter, used by a pipeline, whose endpoint is
+another collector's Service (`<name>-collector` or `<name>-collector-headless`, with or
+without the namespace, `.svc` or `.svc.cluster.local`). A `ClusterLogForwarder` OTLP
+output to a collector's Service makes OpenShift Logging a source of that collector.
+
+- **The pipeline strip.** On the fleet page, a **Pipeline** section above the
+  collectors table draws the sources, the collectors and the backends (exporters that
+  do not point at a collector) in columns, with arrows labelled with their signals.
+  Each collector's box shows its volume, what it could save, its open findings and the
+  policies applied to it, and links to its page. A connection that closes a cycle is
+  dashed. With more than 10 collectors, the strip is a table of the connections. On a
+  collector page the strip draws only what feeds the collector and where it sends, with
+  the collector highlighted. The strip appears only when a collector sends to another,
+  and on a collector page only when that collector sends to or receives from another
+  collector: with one collector, or none connected, the pages look as before.
+- **The advice.** The same finding on connected collectors describes the same records,
+  so dropping it at the first collector, the one no other collector with the finding
+  sends it to, removes it from every collector after it. Only connections that carry
+  the finding's signal count.
+  - On the fleet page, the finding's row reads "Drop at <first collector>: also removes
+    it from <collectors after it>", and its volume counts once, at the first
+    collectors. **Get manifest** shows the first collector's own manifest; with several
+    first collectors, **Get manifest for all** covers only them. A collector with the
+    same finding that sends it to none of the others is listed as not connected.
+  - On a collector page, a finding that is also on a first collector upstream is
+    labelled "Also on <first collector>". Its detail says that the data also passes
+    through that collector, and **Get manifest** shows that collector's manifest, with
+    one button per first collector when there are several. The summary cards keep the
+    collector's own numbers. While the first collectors' policies are proposed, a line
+    under **Could be saved** says how much of it they can drop upstream.
+- **Permissions.** The connections need list and watch on `opentelemetrycollectors`
+  (`opentelemetry.io`) and `clusterlogforwarders` (`observability.openshift.io`) in all
+  projects. The advice on a collector page also needs list and watch on
+  `telemetryrecommendations` in all projects. Without permission to list the
+  collectors, the pages show no connections and say "Collector connections are not
+  shown: you cannot list OpenTelemetryCollectors". Without the log forwarders, the
+  strip has no OpenShift Logging source. Without the recommendations of all projects, a
+  collector page shows no connections.
+
+The advisor's own tap is added to the generated collector configuration, not to
+`spec.config`, so it is not drawn. Applications that send to a collector are not drawn
+either: a collector that no other collector sends to is an entry point.
 
 ## Build
 

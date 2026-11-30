@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { DocumentTitle, Timestamp } from '@openshift-console/dynamic-plugin-sdk';
 import {
+  Alert,
   Breadcrumb,
   BreadcrumbItem,
   Content,
@@ -13,25 +14,68 @@ import {
 } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
+import { findingChains, upstreamFirsts } from '../chains';
 import { EvidenceBasis } from '../components/EvidenceBasis';
 import { FindingDetail } from '../components/FindingDetail';
 import { FindingsTable } from '../components/FindingsTable';
 import { LoadingState } from '../components/LoadingState';
 import { LoadErrorState, NoFindingsState } from '../components/PageStates';
+import {
+  hasCollectorEdge,
+  isForbidden,
+  pipelineAround,
+  PipelineStrip,
+} from '../components/PipelineStrip';
 import { SummaryCards } from '../components/SummaryCards';
 import { VolumeBar } from '../components/VolumeBar';
-import { useAdvisors, useRecommendations } from '../hooks/useAdvisorData';
-import { rankRecommendations, summarize, summaryBases } from '../savings';
+import {
+  useAdvisors,
+  useCollectors,
+  useLogForwarders,
+  useRecommendations,
+} from '../hooks/useAdvisorData';
+import { RecommendationState, TelemetryRecommendation } from '../model';
+import {
+  appliedPolicyCount,
+  byCollector,
+  collectorKey,
+  formatBytes,
+  groupByCollector,
+  rankRecommendations,
+  stateOf,
+  summarize,
+  summaryBases,
+} from '../savings';
+import { buildTopology } from '../topology';
 
 const FLEET_PATH = '/observe/telemetry-advisor';
 
-/** The findings of one collector: summary cards, volume bar, ranked findings and detail panel. */
+/** The names of the recommendations' collectors, each once, sorted. */
+function collectorNames(recs: TelemetryRecommendation[]): string[] {
+  return [...new Set(recs.map((rec) => rec.spec.collectorRef))].sort();
+}
+
+/**
+ * The findings of one collector: summary cards, volume bar, ranked findings and detail panel.
+ *
+ * When a collector sends to this one or this one sends to another, the pipeline around it is
+ * drawn above them. A finding that is also on a first collector upstream is labelled with that
+ * collector, and its detail advises dropping it there. The cards and the table keep this
+ * collector's own numbers; the line under "Could be saved" says how much of it the first
+ * collectors upstream can drop. The collectors, the log forwarders and the recommendations of all
+ * projects that show the connections never hold up the page: until they are read, or when they
+ * cannot be, the page shows no connections.
+ */
 export default function CollectorPage() {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const { namespace = '', collector = '' } = useParams<{ namespace: string; collector: string }>();
 
   const [recommendations, loaded, loadError] = useRecommendations(namespace, collector);
+  // The recommendations of all projects, only for the connections: the chains and the strip.
+  const [everywhere, everywhereLoaded, everywhereError] = useRecommendations();
   const [advisors] = useAdvisors(namespace);
+  const [collectors, collectorsLoaded, collectorsError] = useCollectors();
+  const [forwarders, forwardersLoaded, forwardersError] = useLogForwarders();
   const [selected, setSelected] = useState<string>();
 
   const ranked = useMemo(
@@ -45,6 +89,88 @@ export default function CollectorPage() {
   // The windows of the findings that the numbers sum: stale findings count in none of them.
   const bases = useMemo(() => summaryBases(ranked), [ranked]);
   const current = ranked.find((rec) => rec.metadata?.name === selected) ?? ranked[0];
+
+  // A watch that has not loaded or has failed counts as no resources, as on the fleet page.
+  const topology = useMemo(
+    () =>
+      buildTopology(
+        collectorsLoaded && !collectorsError ? (collectors ?? []) : [],
+        forwardersLoaded && !forwardersError ? (forwarders ?? []) : [],
+      ),
+    [collectors, collectorsLoaded, collectorsError, forwarders, forwardersLoaded, forwardersError],
+  );
+  const everywhereRead = everywhereLoaded && !everywhereError;
+  const all = useMemo(
+    () => (everywhereRead ? (everywhere ?? []) : []),
+    [everywhereRead, everywhere],
+  );
+  // The chains come from the recommendations that are not Stale, as findingChains requires.
+  const chains = useMemo(
+    () =>
+      findingChains(
+        all.filter((rec) => stateOf(rec) !== RecommendationState.Stale),
+        topology,
+      ),
+    [all, topology],
+  );
+  // For each of this collector's findings, by name, the recommendations of the first collectors
+  // upstream of it: none unless it is a downstream copy.
+  const firstsOf = useMemo(
+    () =>
+      new Map(
+        ranked.map((rec) => [rec.metadata?.name ?? '', upstreamFirsts(rec, chains, topology)]),
+      ),
+    [ranked, chains, topology],
+  );
+  const upstream = useMemo(
+    () =>
+      Object.fromEntries(
+        [...firstsOf]
+          .filter(([, firsts]) => firsts.length > 0)
+          .map(([name, firsts]) => [name, collectorNames(firsts)]),
+      ),
+    [firstsOf],
+  );
+  // How much of what could be saved here the first collectors upstream can drop: the proposed
+  // findings here whose first collectors upstream were proposed the policy too. A finding that is
+  // applied here, or whose policy is applied upstream, is not counted.
+  const proposedNote = useMemo(() => {
+    let bytes = 0;
+    const firsts: TelemetryRecommendation[] = [];
+    for (const rec of ranked) {
+      const proposed = (firstsOf.get(rec.metadata?.name ?? '') ?? []).filter(
+        (first) => stateOf(first) === RecommendationState.Proposed,
+      );
+      if (stateOf(rec) === RecommendationState.Proposed && proposed.length > 0) {
+        bytes += rec.spec.evidence.estimatedBytesPerMonth || 0;
+        firsts.push(...proposed);
+      }
+    }
+    return firsts.length > 0
+      ? t('Includes {{bytes}} that {{collectors}} can drop upstream', {
+          bytes: formatBytes(bytes),
+          collectors: collectorNames(firsts).join(', '),
+        })
+      : undefined;
+  }, [ranked, firstsOf, t]);
+
+  // The strip is drawn only when this collector sends to or receives from another collector.
+  const key = collectorKey(namespace, collector);
+  const showPipeline = useMemo(
+    () => everywhereRead && hasCollectorEdge(pipelineAround(topology, key)),
+    [everywhereRead, topology, key],
+  );
+  const summaries = useMemo(() => byCollector(all), [all]);
+  const policies = useMemo(
+    () =>
+      Object.fromEntries(
+        groupByCollector(all).map((group) => [
+          collectorKey(group.namespace, group.collector),
+          appliedPolicyCount(group.recommendations),
+        ]),
+      ),
+    [all],
+  );
 
   const lastAnalysis = useMemo(() => {
     const times = (advisors ?? [])
@@ -65,8 +191,37 @@ export default function CollectorPage() {
   } else {
     body = (
       <Stack hasGutter>
+        {showPipeline && (
+          <StackItem>
+            <Stack hasGutter>
+              <StackItem>
+                <Title headingLevel="h2">{t('Pipeline')}</Title>
+              </StackItem>
+              <StackItem>
+                <PipelineStrip
+                  topology={topology}
+                  summaries={summaries}
+                  policies={policies}
+                  focus={key}
+                />
+              </StackItem>
+            </Stack>
+          </StackItem>
+        )}
+        {isForbidden(collectorsError) && (
+          <StackItem>
+            <Alert
+              isInline
+              isPlain
+              variant="info"
+              title={t(
+                'Collector connections are not shown: you cannot list OpenTelemetryCollectors',
+              )}
+            />
+          </StackItem>
+        )}
         <StackItem>
-          <SummaryCards summary={summary} bases={bases} />
+          <SummaryCards summary={summary} bases={bases} proposedNote={proposedNote} />
         </StackItem>
         <StackItem>
           <VolumeBar summary={summary} bases={bases.volume} />
@@ -76,6 +231,7 @@ export default function CollectorPage() {
             recommendations={ranked}
             selected={current?.metadata?.name}
             onSelect={setSelected}
+            upstream={upstream}
           />
         </StackItem>
         {current && (
@@ -83,6 +239,7 @@ export default function CollectorPage() {
             <FindingDetail
               key={current.metadata?.uid ?? current.metadata?.name}
               recommendation={current}
+              firsts={firstsOf.get(current.metadata?.name ?? '')}
             />
           </StackItem>
         )}

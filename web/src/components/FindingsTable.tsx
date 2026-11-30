@@ -1,3 +1,4 @@
+import { Label } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
 import { RecommendationState, TelemetryRecommendation } from '../model';
@@ -11,10 +12,25 @@ type FindingsTableProps = {
   recommendations: TelemetryRecommendation[];
   selected?: string;
   onSelect: (name: string) => void;
+  /**
+   * For a finding that is a downstream copy, by recommendation name, the names of the first
+   * collectors upstream of it, where dropping it removes it here too.
+   */
+  upstream?: Record<string, string[]>;
 };
 
-/** The findings of a collector, one row each; selecting a row shows its detail panel. */
-export function FindingsTable({ recommendations, selected, onSelect }: FindingsTableProps) {
+const NO_UPSTREAM: Record<string, string[]> = {};
+
+/**
+ * The findings of a collector, one row each; selecting a row shows its detail panel. A finding
+ * that is also on a collector that sends to this one is labelled with that collector.
+ */
+export function FindingsTable({
+  recommendations,
+  selected,
+  onSelect,
+  upstream = NO_UPSTREAM,
+}: FindingsTableProps) {
   const { t, i18n } = useTranslation('plugin__telemetry-advisor-console-plugin');
 
   return (
@@ -33,6 +49,7 @@ export function FindingsTable({ recommendations, selected, onSelect }: FindingsT
           const name = rec.metadata?.name ?? '';
           const state = stateOf(rec);
           const { evidence } = rec.spec;
+          const firsts = upstream[name] ?? [];
           return (
             <Tr
               key={name}
@@ -43,7 +60,16 @@ export function FindingsTable({ recommendations, selected, onSelect }: FindingsT
               <Td dataLabel={t('Signal')}>
                 <SignalText signal={rec.spec.signal} />
               </Td>
-              <Td dataLabel={t('Finding')}>{rec.spec.title}</Td>
+              <Td dataLabel={t('Finding')}>
+                {rec.spec.title}
+                {firsts.length > 0 && (
+                  <div>
+                    <Label isCompact variant="outline">
+                      {t('Also on {{collectors}}', { collectors: firsts.join(', ') })}
+                    </Label>
+                  </div>
+                )}
+              </Td>
               <Td dataLabel={t('Share')}>
                 {t('{{share}}% · about {{bytes}}', {
                   share: evidence.sharePercent,

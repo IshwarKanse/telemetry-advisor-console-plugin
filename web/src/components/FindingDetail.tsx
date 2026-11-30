@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Alert,
   Button,
   Card,
   CardBody,
@@ -21,7 +22,7 @@ import {
 } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 import { RecommendationState, TelemetryRecommendation } from '../model';
-import { formatBytes, formatCount, stateOf } from '../savings';
+import { formatBytes, formatCount, recommendationCollectorKey, stateOf } from '../savings';
 import { EvidenceBasis } from './EvidenceBasis';
 import { RiskLabel, StateLabel } from './Labels';
 import { ManifestModal } from './ManifestModal';
@@ -29,15 +30,30 @@ import './telemetry-advisor.css';
 
 type FindingDetailProps = {
   recommendation: TelemetryRecommendation;
+  /**
+   * When the finding is a downstream copy, the recommendations of the same finding on the first
+   * collectors upstream of it, from upstreamFirsts. Dropping it there removes it here too.
+   */
+  firsts?: TelemetryRecommendation[];
 };
+
+const NO_FIRSTS: TelemetryRecommendation[] = [];
+
+/** The key of a recommendation, <namespace>/<name>. */
+function recommendationKey(rec: TelemetryRecommendation): string {
+  return `${rec.metadata?.namespace ?? ''}/${rec.metadata?.name ?? ''}`;
+}
 
 /**
  * The detail panel of a finding. Its only action is "Get manifest", which shows the
- * TelemetryPolicy manifest to copy or download.
+ * TelemetryPolicy manifest to copy or download. On a downstream copy of a finding it says that
+ * the data also passes through the first collectors, and "Get manifest" shows the manifest of the
+ * first collector instead, one button per first collector when there are several.
  */
-export function FindingDetail({ recommendation }: FindingDetailProps) {
+export function FindingDetail({ recommendation, firsts = NO_FIRSTS }: FindingDetailProps) {
   const { t, i18n } = useTranslation('plugin__telemetry-advisor-console-plugin');
-  const [manifestOpen, setManifestOpen] = useState(false);
+  // The key of the recommendation whose manifest is open.
+  const [opened, setOpened] = useState<string>();
   const [configTab, setConfigTab] = useState<string | number>('policy');
 
   const { spec, status } = recommendation;
@@ -45,7 +61,13 @@ export function FindingDetail({ recommendation }: FindingDetailProps) {
   const state = stateOf(recommendation);
   const count = (n: number) => formatCount(n ?? 0, i18n.language);
   const bases = [{ window: evidence.window, samplePercent: evidence.samplePercent }];
-  const name = recommendation.metadata?.name ?? spec.policy.id;
+
+  const upstream = firsts.length > 0;
+  // The recommendations whose manifests are offered. An open one that is no longer offered, as
+  // the recommendations are watched, closes.
+  const offered = upstream ? firsts : [recommendation];
+  const shown = offered.find((rec) => recommendationKey(rec) === opened);
+  const target = shown ?? recommendation;
 
   const share =
     spec.signal === 'traces'
@@ -61,15 +83,18 @@ export function FindingDetail({ recommendation }: FindingDetailProps) {
     <Card>
       <CardHeader
         actions={{
-          actions: (
+          actions: offered.map((rec) => (
             <Button
-              variant="primary"
-              onClick={() => setManifestOpen(true)}
-              isDisabled={!spec.manifest}
+              key={recommendationKey(rec)}
+              variant={offered.length > 1 ? 'secondary' : 'primary'}
+              onClick={() => setOpened(recommendationKey(rec))}
+              isDisabled={!rec.spec.manifest}
             >
-              {t('Get manifest')}
+              {offered.length > 1
+                ? t('Get manifest for {{collector}}', { collector: rec.spec.collectorRef })
+                : t('Get manifest')}
             </Button>
-          ),
+          )),
         }}
       >
         <Title headingLevel="h2" size="xl">
@@ -78,6 +103,21 @@ export function FindingDetail({ recommendation }: FindingDetailProps) {
       </CardHeader>
       <CardBody>
         <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsMd' }}>
+          {upstream && (
+            <Alert
+              isInline
+              isPlain
+              variant="info"
+              title={t(
+                'This data also passes through {{collectors}}. Dropping it there removes it here too, and from every collector after it.',
+                {
+                  collectors: [...new Set(firsts.map((rec) => rec.spec.collectorRef))]
+                    .sort()
+                    .join(', '),
+                },
+              )}
+            />
+          )}
           <div>
             <Content component="p">{[spec.collectorRef, share, volume].join(' · ')}</Content>
             <EvidenceBasis bases={bases} />
@@ -198,10 +238,22 @@ export function FindingDetail({ recommendation }: FindingDetailProps) {
         </Flex>
       </CardBody>
       <ManifestModal
-        name={name}
-        manifest={spec.manifest}
-        isOpen={manifestOpen}
-        onClose={() => setManifestOpen(false)}
+        name={target.metadata?.name ?? target.spec.policy.id}
+        manifest={target.spec.manifest}
+        title={
+          upstream
+            ? t('Manifest for {{collector}}', { collector: target.spec.collectorRef })
+            : undefined
+        }
+        note={
+          upstream
+            ? t('One policy that targets {{collectors}}.', {
+                collectors: recommendationCollectorKey(target),
+              })
+            : undefined
+        }
+        isOpen={shown !== undefined}
+        onClose={() => setOpened(undefined)}
       />
     </Card>
   );

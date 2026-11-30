@@ -8,10 +8,12 @@ type SummaryCardsProps = {
   summary: Summary;
   /** The windows and sample percentages of the findings that each number sums. */
   bases: SummaryBases;
+  /** A line under what could be saved, such as how much of it a collector upstream can drop. */
+  proposedNote?: string;
 };
 
 /** The four summary cards of a collector: volume, could be saved, dropped by policies, open findings. */
-export function SummaryCards({ summary, bases }: SummaryCardsProps) {
+export function SummaryCards({ summary, bases, proposedNote }: SummaryCardsProps) {
   const { t, i18n } = useTranslation('plugin__telemetry-advisor-console-plugin');
   // The same 100% as the volume bar.
   const total = volumeBytes(summary);
@@ -29,6 +31,7 @@ export function SummaryCards({ summary, bases }: SummaryCardsProps) {
         percent: percent(summary.proposedBytes, total),
       }),
       bases: bases.proposed,
+      note: proposedNote,
     },
     {
       title: t('Dropped by policies'),
@@ -54,6 +57,7 @@ export function SummaryCards({ summary, bases }: SummaryCardsProps) {
             <CardBody>
               <div className="telemetry-advisor__card-value">{card.value}</div>
               <EvidenceBasis bases={card.bases} />
+              {card.note && <div className="telemetry-advisor__basis">{card.note}</div>}
             </CardBody>
           </Card>
         ))}

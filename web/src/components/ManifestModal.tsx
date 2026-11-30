@@ -19,6 +19,8 @@ type ManifestModalProps = {
   name: string;
   /** The TelemetryPolicy manifest, as YAML. */
   manifest: string;
+  /** The title of the dialog: "TelemetryPolicy manifest" unless given. */
+  title?: string;
   /** A note shown above the manifest, and more detail under it. */
   note?: string;
   noteDetail?: string;
@@ -33,6 +35,7 @@ type ManifestModalProps = {
 export function ManifestModal({
   name,
   manifest,
+  title,
   note,
   noteDetail,
   isOpen,
@@ -75,7 +78,7 @@ export function ManifestModal({
   return (
     <Modal variant={ModalVariant.medium} isOpen={isOpen} onClose={close} aria-labelledby={titleId}>
       <ModalHeader
-        title={t('TelemetryPolicy manifest')}
+        title={title ?? t('TelemetryPolicy manifest')}
         labelId={titleId}
         description={t(
           'Commit this manifest to the Git repository that your cluster syncs policies from.',
