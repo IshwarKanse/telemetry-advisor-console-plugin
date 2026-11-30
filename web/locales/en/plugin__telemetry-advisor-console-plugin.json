@@ -93,5 +93,6 @@
   "{{from}} → {{to}}: {{signals}}": "{{from}} → {{to}}: {{signals}}",
   "A dashed arrow closes a cycle: these collectors send to each other.": "A dashed arrow closes a cycle: these collectors send to each other.",
   "Drop at {{first}}: also removes it from {{copies}}": "Drop at {{first}}: also removes it from {{copies}}",
+  "Also on {{collectors}} (not connected)": "Also on {{collectors}} (not connected)",
   "The volume adds up the estimates of each collector, but counts a finding on connected collectors once, at the first collectors: the collectors after them receive the same records.": "The volume adds up the estimates of each collector, but counts a finding on connected collectors once, at the first collectors: the collectors after them receive the same records."
 }

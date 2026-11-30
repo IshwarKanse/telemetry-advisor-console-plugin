@@ -102,7 +102,7 @@ export default function FleetPage() {
           <CollectorsTable recommendations={all} />
         </StackItem>
         <StackItem>
-          <SharedFindings recommendations={current} chains={chains} />
+          <SharedFindings recommendations={current} chains={chains} topology={topology} />
         </StackItem>
       </Stack>
     );

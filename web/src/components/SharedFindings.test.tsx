@@ -274,7 +274,7 @@ describe('SharedFindings', () => {
     const chains = findingChains(chained, pipeline);
 
     it('advises dropping it at the agent and counts its volume once', () => {
-      render(<SharedFindings recommendations={chained} chains={chains} />);
+      render(<SharedFindings recommendations={chained} chains={chains} topology={pipeline} />);
 
       expect(
         screen.getByText('Drop at otel-agent-shop: also removes it from otel-gateway'),
@@ -287,7 +287,7 @@ describe('SharedFindings', () => {
     });
 
     it("offers the agent's own manifest, not a manifest for all", () => {
-      render(<SharedFindings recommendations={chained} chains={chains} />);
+      render(<SharedFindings recommendations={chained} chains={chains} topology={pipeline} />);
 
       expect(screen.queryByRole('button', { name: 'Get manifest for all' })).toBeNull();
       expect(screen.queryByText(/get each collector's manifest from its page/)).toBeNull();
@@ -310,7 +310,7 @@ describe('SharedFindings', () => {
       Object.assign(URL, { createObjectURL: jest.fn(() => 'blob:x'), revokeObjectURL: jest.fn() });
       const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-      render(<SharedFindings recommendations={chained} chains={chains} />);
+      render(<SharedFindings recommendations={chained} chains={chains} topology={pipeline} />);
       fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Download' }));
 
@@ -334,6 +334,7 @@ describe('SharedFindings', () => {
         <SharedFindings
           recommendations={recommendations}
           chains={findingChains(recommendations, pipeline)}
+          topology={pipeline}
         />,
       );
 
@@ -361,6 +362,7 @@ describe('SharedFindings', () => {
       <SharedFindings
         recommendations={recommendations}
         chains={findingChains(recommendations, pipeline)}
+        topology={pipeline}
       />,
     );
 
@@ -381,5 +383,62 @@ describe('SharedFindings', () => {
         'One policy that targets observability/otel-agent-payments, observability/otel-agent-shop.',
       ),
     ).toBeTruthy();
+  });
+
+  it('names only the first collectors that send to a copy, and the others as not connected', () => {
+    // agent → gw; other has the same finding but sends nowhere near gw.
+    const topology = buildTopology(
+      [
+        collectorResource(NS, 'agent', 'gw'),
+        collectorResource(NS, 'gw'),
+        collectorResource(NS, 'other'),
+      ],
+      [],
+    );
+    const recommendations = [
+      recommendation({ collector: 'agent', fingerprint: 'fp1', bytes: 2 * GB }),
+      recommendation({ collector: 'gw', fingerprint: 'fp1', bytes: 3 * GB }),
+      recommendation({ collector: 'other', fingerprint: 'fp1', bytes: 4 * GB }),
+    ];
+    render(
+      <SharedFindings
+        recommendations={recommendations}
+        chains={findingChains(recommendations, topology)}
+        topology={topology}
+      />,
+    );
+
+    expect(screen.getByText('Drop at agent: also removes it from gw')).toBeTruthy();
+    expect(screen.getByText('Also on other (not connected)')).toBeTruthy();
+    expect(screen.queryByText(/Drop at agent, other/)).toBeNull();
+    // The volume still counts the first collectors once each: agent and other.
+    expect(screen.getByText(/^about 6 GB/)).toBeTruthy();
+  });
+
+  it('names for each copy the first collectors that send to it', () => {
+    // a1 → g1 and a2 → g2, with the same finding on all four.
+    const topology = buildTopology(
+      [
+        collectorResource(NS, 'a1', 'g1'),
+        collectorResource(NS, 'a2', 'g2'),
+        collectorResource(NS, 'g1'),
+        collectorResource(NS, 'g2'),
+      ],
+      [],
+    );
+    const recommendations = ['a1', 'a2', 'g1', 'g2'].map((collector) =>
+      recommendation({ collector, fingerprint: 'fp1' }),
+    );
+    render(
+      <SharedFindings
+        recommendations={recommendations}
+        chains={findingChains(recommendations, topology)}
+        topology={topology}
+      />,
+    );
+
+    expect(screen.getByText('Drop at a1: also removes it from g1')).toBeTruthy();
+    expect(screen.getByText('Drop at a2: also removes it from g2')).toBeTruthy();
+    expect(screen.queryByText(/not connected/)).toBeNull();
   });
 });

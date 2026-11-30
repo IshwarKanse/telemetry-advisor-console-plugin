@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Button, Content, Stack, StackItem, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
-import type { FindingChain } from '../chains';
+import { FindingChain, upstreamFirsts } from '../chains';
 import {
   manifestForAll,
   namespacesForAll,
@@ -16,6 +16,7 @@ import {
   recommendationCollectorKey,
   sharedFindingsCountedOnce,
 } from '../savings';
+import type { Topology } from '../topology';
 import { EvidenceBasis } from './EvidenceBasis';
 import { ManifestModal } from './ManifestModal';
 import './telemetry-advisor.css';
@@ -23,14 +24,56 @@ import './telemetry-advisor.css';
 type SharedFindingsProps = {
   /** The recommendations to look for shared findings in. */
   recommendations: TelemetryRecommendation[];
-  /**
-   * The chains of the findings on connected collectors, from findingChains over the same
-   * recommendations. None when the connections are not known.
-   */
-  chains?: FindingChain[];
-};
+} & (
+  | { chains?: undefined; topology?: undefined }
+  | {
+      /**
+       * The chains of the findings on connected collectors, from findingChains over the same
+       * recommendations. None when the connections are not known.
+       */
+      chains: FindingChain[];
+      /** The topology the chains were built from. */
+      topology: Topology;
+    }
+);
 
 const NO_CHAINS: FindingChain[] = [];
+const NO_TOPOLOGY: Topology = { nodes: [], edges: [], hasCycle: false };
+
+/**
+ * Where to drop a chained finding. Each drop names first collectors and the copies that have
+ * exactly those first collectors upstream, so dropping it at them removes it from those copies
+ * too. unconnected holds the first collectors upstream of no copy: dropping it there removes it
+ * from no other collector.
+ */
+type ChainAdvice = {
+  drops: { first: TelemetryRecommendation[]; copies: TelemetryRecommendation[] }[];
+  unconnected: TelemetryRecommendation[];
+};
+
+/**
+ * The advice of a chain: its copies grouped by the first collectors upstream of each, in the
+ * order of the copies, and the first collectors upstream of no copy.
+ */
+function chainAdvice(chain: FindingChain, topology: Topology): ChainAdvice {
+  const drops = new Map<string, ChainAdvice['drops'][number]>();
+  for (const copy of chain.copies) {
+    const first = upstreamFirsts(copy, [chain], topology);
+    if (first.length === 0) {
+      continue;
+    }
+    // upstreamFirsts keeps the order of chain.first, so the same firsts give the same key.
+    const key = first.map((rec) => chain.first.indexOf(rec)).join(',');
+    const drop = drops.get(key) ?? { first, copies: [] };
+    drop.copies.push(copy);
+    drops.set(key, drop);
+  }
+  const connected = new Set([...drops.values()].flatMap((drop) => drop.first));
+  return {
+    drops: [...drops.values()],
+    unconnected: chain.first.filter((rec) => !connected.has(rec)),
+  };
+}
 
 /**
  * What a row offers. "all": the manifest for all of recs, the recommendations of the finding (or
@@ -77,10 +120,16 @@ function collectorNames(recs: TelemetryRecommendation[]): string {
  *
  * A finding on connected collectors (a chain) is advised to be dropped at its first collectors,
  * which removes it from the collectors after them; its volume counts only on the first
- * collectors. With one first collector, the row offers that collector's own manifest; with
- * several, the manifest for all of the first collectors only.
+ * collectors. The advice names, for each copy, only the first collectors that send to it, and
+ * names a first collector that sends to no copy as not connected. With one first collector, the
+ * row offers that collector's own manifest; with several, the manifest for all of the first
+ * collectors only.
  */
-export function SharedFindings({ recommendations, chains = NO_CHAINS }: SharedFindingsProps) {
+export function SharedFindings({
+  recommendations,
+  chains = NO_CHAINS,
+  topology = NO_TOPOLOGY,
+}: SharedFindingsProps) {
   const { t } = useTranslation('plugin__telemetry-advisor-console-plugin');
   const findings = useMemo(
     () => sharedFindingsCountedOnce(recommendations, chains),
@@ -89,6 +138,10 @@ export function SharedFindings({ recommendations, chains = NO_CHAINS }: SharedFi
   const chainOf = useMemo(
     () => new Map(chains.map((chain) => [chain.fingerprint, chain])),
     [chains],
+  );
+  const adviceOf = useMemo(
+    () => new Map(chains.map((chain) => [chain.fingerprint, chainAdvice(chain, topology)])),
+    [chains, topology],
   );
   const [opened, setOpened] = useState<{ fingerprint: string; kind: RowAction['kind'] }>();
 
@@ -194,6 +247,7 @@ export function SharedFindings({ recommendations, chains = NO_CHAINS }: SharedFi
               <Tbody>
                 {findings.map((finding) => {
                   const chain = chainOf.get(finding.fingerprint);
+                  const advice = adviceOf.get(finding.fingerprint);
                   // The volume counts only the first collectors of a chain, so its basis does too.
                   const bases = evidenceBases(
                     chain?.first ??
@@ -210,11 +264,21 @@ export function SharedFindings({ recommendations, chains = NO_CHAINS }: SharedFi
                     <Tr key={finding.fingerprint}>
                       <Td dataLabel={t('Finding')}>
                         {finding.title}
-                        {chain && (
-                          <div className="telemetry-advisor__basis">
+                        {advice?.drops.map((drop) => (
+                          <div
+                            key={drop.copies.map(recommendationCollectorKey).join(',')}
+                            className="telemetry-advisor__basis"
+                          >
                             {t('Drop at {{first}}: also removes it from {{copies}}', {
-                              first: collectorNames(chain.first),
-                              copies: collectorNames(chain.copies),
+                              first: collectorNames(drop.first),
+                              copies: collectorNames(drop.copies),
+                            })}
+                          </div>
+                        ))}
+                        {advice && advice.unconnected.length > 0 && (
+                          <div className="telemetry-advisor__basis">
+                            {t('Also on {{collectors}} (not connected)', {
+                              collectors: collectorNames(advice.unconnected),
                             })}
                           </div>
                         )}
