@@ -1,7 +1,13 @@
 // Test data shared by the unit tests: TelemetryRecommendations shaped like the ones the advisor
-// publishes, with a manifest in the shape of the advisor's candidate.Manifest.
+// publishes, with a manifest in the shape of the advisor's candidate.Manifest, and
+// OpenTelemetryCollectors that export to each other.
 import { dump } from 'js-yaml';
-import { ANNOTATION_RECOMMENDATION, PolicySpec, TelemetryRecommendation } from './model';
+import {
+  ANNOTATION_RECOMMENDATION,
+  OpenTelemetryCollector,
+  PolicySpec,
+  TelemetryRecommendation,
+} from './model';
 
 export const GB = 1e9;
 
@@ -99,5 +105,36 @@ export function recommendation(options: RecommendationOptions = {}): TelemetryRe
       },
     },
     status: options.state || options.appliedBy ? status : undefined,
+  };
+}
+
+/**
+ * An OpenTelemetryCollector whose logs and traces pipelines send to the collector named exportsTo,
+ * in the same namespace, through an otlp exporter at its Service, or to a debug exporter when
+ * exportsTo is not given.
+ */
+export function collectorResource(
+  namespace: string,
+  name: string,
+  exportsTo?: string,
+): OpenTelemetryCollector {
+  const exporter = exportsTo ? 'otlp' : 'debug';
+  return {
+    apiVersion: 'opentelemetry.io/v1beta1',
+    kind: 'OpenTelemetryCollector',
+    metadata: { name, namespace },
+    spec: {
+      config: {
+        exporters: exportsTo
+          ? { otlp: { endpoint: `${exportsTo}-collector:4317` } }
+          : { debug: null },
+        service: {
+          pipelines: {
+            logs: { exporters: [exporter] },
+            traces: { exporters: [exporter] },
+          },
+        },
+      },
+    },
   };
 }

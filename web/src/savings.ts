@@ -1,4 +1,5 @@
 // Pure functions that turn TelemetryRecommendations into the numbers the pages show.
+import type { FindingChain } from './chains';
 import { RecommendationState, TelemetryRecommendation, RecEvidence } from './model';
 
 export type Summary = {
@@ -193,12 +194,15 @@ export function collectorKey(namespace: string, collector: string): string {
 }
 
 /** The key of the collector that a recommendation is for. */
-function recommendationCollectorKey(rec: TelemetryRecommendation): string {
+export function recommendationCollectorKey(rec: TelemetryRecommendation): string {
   return collectorKey(rec.metadata?.namespace ?? '', rec.spec.collectorRef);
 }
 
 /** Orders recommendations by namespace, then collector, then name. */
-function byNamespaceAndCollector(a: TelemetryRecommendation, b: TelemetryRecommendation): number {
+export function byNamespaceAndCollector(
+  a: TelemetryRecommendation,
+  b: TelemetryRecommendation,
+): number {
   return (
     (a.metadata?.namespace ?? '').localeCompare(b.metadata?.namespace ?? '') ||
     a.spec.collectorRef.localeCompare(b.spec.collectorRef) ||
@@ -259,6 +263,26 @@ export function sharedFindings(recs: TelemetryRecommendation[]): SharedFinding[]
       collectors: [...group.collectors].sort(),
       bytes: group.bytes,
     }))
+    .sort((a, b) => b.bytes - a.bytes || a.fingerprint.localeCompare(b.fingerprint));
+}
+
+/**
+ * sharedFindings, with each chained fingerprint counted once: its bytes sum only the
+ * recommendations on its first collectors, because its downstream copies describe the same
+ * records. The findings are ordered as in sharedFindings, by these bytes.
+ */
+export function sharedFindingsCountedOnce(
+  recs: TelemetryRecommendation[],
+  chains: FindingChain[],
+): SharedFinding[] {
+  const firstBytes = new Map(
+    chains.map((chain) => [
+      chain.fingerprint,
+      chain.first.reduce((sum, rec) => sum + (rec.spec.evidence.estimatedBytesPerMonth || 0), 0),
+    ]),
+  );
+  return sharedFindings(recs)
+    .map((finding) => ({ ...finding, bytes: firstBytes.get(finding.fingerprint) ?? finding.bytes }))
     .sort((a, b) => b.bytes - a.bytes || a.fingerprint.localeCompare(b.fingerprint));
 }
 
