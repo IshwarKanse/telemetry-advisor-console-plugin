@@ -269,6 +269,13 @@ describe('CollectorPage', () => {
       });
       renderGateway({ everywhere: [[applied, ...own], true, undefined] });
 
+      // The copy still counts in the gateway's own numbers, and the card says why.
+      expect(within(card('Could be saved')).getByText(/^about 10 GB/)).toBeTruthy();
+      expect(
+        within(card('Could be saved')).getByText(
+          'Includes 3 GB already dropped upstream at otel-agent-shop; it leaves this number once the finding goes Stale.',
+        ),
+      ).toBeTruthy();
       expect(screen.queryByText(/can drop upstream/)).toBeNull();
       expect(
         within(row('Probe logs')).getByText('Dropped upstream at otel-agent-shop'),

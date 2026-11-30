@@ -1,4 +1,4 @@
-import { findingChains, upstreamFirsts } from './chains';
+import { findingChains, upstreamFirsts, upstreamSavings } from './chains';
 import {
   OpenTelemetryCollector,
   RecommendationState,
@@ -279,5 +279,76 @@ describe('sharedFindingsCountedOnce', () => {
       { fingerprint: 'fp2', bytes: 3 * GB },
       { fingerprint: 'fp1', bytes: 2 * GB },
     ]);
+  });
+});
+
+describe('upstreamSavings', () => {
+  const APPLIED = RecommendationState.Applied;
+
+  /** The gateway's part of what could be saved that the first collectors drop or can drop. */
+  function savings(...recs: TelemetryRecommendation[]) {
+    const gateway = recs.filter((r) => r.spec.collectorRef === GATEWAY);
+    const result = upstreamSavings(gateway, findingChains(recs, pipeline), pipeline);
+    const names = (firsts: TelemetryRecommendation[]) => firsts.map((r) => r.spec.collectorRef);
+    return {
+      droppable: { bytes: result.droppable.bytes, firsts: names(result.droppable.firsts) },
+      dropped: { bytes: result.dropped.bytes, firsts: names(result.dropped.firsts) },
+    };
+  }
+
+  it('counts a proposed copy whose first collector is proposed as droppable upstream', () => {
+    expect(
+      savings(
+        rec(AGENT_SHOP, 'fp1', 2 * GB),
+        rec(GATEWAY, 'fp1', 3 * GB),
+        rec(GATEWAY, 'fp9', 7 * GB),
+      ),
+    ).toEqual({
+      droppable: { bytes: 3 * GB, firsts: [AGENT_SHOP] },
+      dropped: { bytes: 0, firsts: [] },
+    });
+  });
+
+  it('counts a proposed copy whose first collectors all applied it as dropped upstream', () => {
+    expect(savings(rec(AGENT_SHOP, 'fp1', 2 * GB, APPLIED), rec(GATEWAY, 'fp1', 3 * GB))).toEqual({
+      droppable: { bytes: 0, firsts: [] },
+      dropped: { bytes: 3 * GB, firsts: [AGENT_SHOP] },
+    });
+  });
+
+  it('counts a copy whose first collectors partly applied it once, as droppable by the others', () => {
+    expect(
+      savings(
+        rec(AGENT_SHOP, 'fp1', 2 * GB),
+        rec(AGENT_PAYMENTS, 'fp1', 4 * GB, APPLIED),
+        rec(GATEWAY, 'fp1', 3 * GB),
+      ),
+    ).toEqual({
+      droppable: { bytes: 3 * GB, firsts: [AGENT_SHOP] },
+      dropped: { bytes: 0, firsts: [] },
+    });
+  });
+
+  it('adds up the copies and names each first collector once', () => {
+    expect(
+      savings(
+        rec(AGENT_SHOP, 'fp1', 2 * GB),
+        rec(GATEWAY, 'fp1', 3 * GB),
+        rec(AGENT_SHOP, 'fp3', 1 * GB),
+        rec(GATEWAY, 'fp3', 5 * GB),
+        rec(AGENT_PAYMENTS, 'fp2', 2 * GB, APPLIED),
+        rec(GATEWAY, 'fp2', 4 * GB),
+      ),
+    ).toEqual({
+      droppable: { bytes: 8 * GB, firsts: [AGENT_SHOP] },
+      dropped: { bytes: 4 * GB, firsts: [AGENT_PAYMENTS] },
+    });
+  });
+
+  it('leaves out a copy that is applied on its own collector', () => {
+    expect(savings(rec(AGENT_SHOP, 'fp1', 2 * GB), rec(GATEWAY, 'fp1', 3 * GB, APPLIED))).toEqual({
+      droppable: { bytes: 0, firsts: [] },
+      dropped: { bytes: 0, firsts: [] },
+    });
   });
 });

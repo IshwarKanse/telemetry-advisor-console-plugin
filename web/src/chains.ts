@@ -76,3 +76,60 @@ export function upstreamFirsts(
     isUpstream(topology, recommendationCollectorKey(first), collector, rec.spec.signal),
   );
 }
+
+/**
+ * A part of what a collector could save, and the first collectors upstream that it is about, by
+ * one recommendation each.
+ */
+export type UpstreamPart = { bytes: number; firsts: TelemetryRecommendation[] };
+
+/**
+ * The parts of a collector's "could be saved" that are downstream copies. droppable: the copies
+ * that some first collector upstream can still drop, with those first collectors (the proposed
+ * ones). dropped: the copies whose first collectors upstream all applied their policy, with those
+ * first collectors; they count until the copy goes Stale.
+ */
+export type UpstreamSavings = { droppable: UpstreamPart; dropped: UpstreamPart };
+
+/**
+ * Splits the proposed recommendations of a collector that are downstream copies by what their
+ * first collectors upstream did, from the chains and the topology they were built from. A copy
+ * with at least one proposed first collector is droppable; a copy whose first collectors all
+ * applied their policy is dropped; each copy counts in one part at most. A copy that is applied
+ * on its own collector is in neither, as it is not in "could be saved". Each first collector is
+ * listed once, by its first recommendation in the order of recs.
+ */
+export function upstreamSavings(
+  recs: TelemetryRecommendation[],
+  chains: FindingChain[],
+  topology: Topology,
+): UpstreamSavings {
+  // The first collectors of each part, by collector key.
+  const droppable = { bytes: 0, firsts: new Map<string, TelemetryRecommendation>() };
+  const dropped = { bytes: 0, firsts: new Map<string, TelemetryRecommendation>() };
+  const add = (firsts: Map<string, TelemetryRecommendation>, first: TelemetryRecommendation) => {
+    const key = recommendationCollectorKey(first);
+    if (!firsts.has(key)) {
+      firsts.set(key, first);
+    }
+  };
+  for (const rec of recs) {
+    const firsts = upstreamFirsts(rec, chains, topology);
+    if (stateOf(rec) !== RecommendationState.Proposed || firsts.length === 0) {
+      continue;
+    }
+    const bytes = rec.spec.evidence.estimatedBytesPerMonth || 0;
+    const proposed = firsts.filter((first) => stateOf(first) === RecommendationState.Proposed);
+    if (proposed.length > 0) {
+      droppable.bytes += bytes;
+      proposed.forEach((first) => add(droppable.firsts, first));
+    } else if (firsts.every((first) => stateOf(first) === RecommendationState.Applied)) {
+      dropped.bytes += bytes;
+      firsts.forEach((first) => add(dropped.firsts, first));
+    }
+  }
+  return {
+    droppable: { bytes: droppable.bytes, firsts: [...droppable.firsts.values()] },
+    dropped: { bytes: dropped.bytes, firsts: [...dropped.firsts.values()] },
+  };
+}

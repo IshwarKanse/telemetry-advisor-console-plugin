@@ -104,5 +104,6 @@
   "Already dropped upstream at {{collector}} by {{policy}}. This finding goes Stale once its data stops arriving here.": "Already dropped upstream at {{collector}} by {{policy}}. This finding goes Stale once its data stops arriving here.",
   "a policy": "a policy",
   "Already dropped at {{collectors}}": "Already dropped at {{collectors}}",
-  "Dropped at {{first}}: also removed from {{copies}}": "Dropped at {{first}}: also removed from {{copies}}"
+  "Dropped at {{first}}: also removed from {{copies}}": "Dropped at {{first}}: also removed from {{copies}}",
+  "Includes {{bytes}} already dropped upstream at {{collectors}}; it leaves this number once the finding goes Stale.": "Includes {{bytes}} already dropped upstream at {{collectors}}; it leaves this number once the finding goes Stale."
 }

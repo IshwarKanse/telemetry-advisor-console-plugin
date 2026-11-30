@@ -14,7 +14,7 @@ import {
 } from '@patternfly/react-core';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
-import { findingChains, upstreamFirsts } from '../chains';
+import { findingChains, upstreamFirsts, upstreamSavings } from '../chains';
 import { EvidenceBasis } from '../components/EvidenceBasis';
 import { FindingDetail } from '../components/FindingDetail';
 import { FindingsTable } from '../components/FindingsTable';
@@ -62,8 +62,8 @@ function collectorNames(recs: TelemetryRecommendation[]): string[] {
  * drawn above them. A finding that is also on a first collector upstream is labelled with that
  * collector, and its detail advises dropping it there; once every such collector applied its
  * policy, the finding is labelled as dropped upstream. The cards and the table keep this
- * collector's own numbers; the line under "Could be saved" says how much of it the first
- * collectors upstream can drop. The collectors, the log forwarders and the recommendations of all
+ * collector's own numbers; the lines under "Could be saved" say how much of it the first
+ * collectors upstream can drop, and how much of it they drop already. The collectors, the log forwarders and the recommendations of all
  * projects that show the connections never hold up the page: until they are read, or when they
  * cannot be, the page shows no connections.
  */
@@ -137,28 +137,33 @@ export default function CollectorPage() {
       );
     return { upstream: labels(false), dropped: labels(true) };
   }, [firstsOf]);
-  // How much of what could be saved here the first collectors upstream can drop: the proposed
-  // findings here whose first collectors upstream were proposed the policy too. A finding that is
-  // applied here, or whose policy is applied upstream, is not counted.
-  const proposedNote = useMemo(() => {
-    let bytes = 0;
-    const firsts: TelemetryRecommendation[] = [];
-    for (const rec of ranked) {
-      const proposed = (firstsOf.get(rec.metadata?.name ?? '') ?? []).filter(
-        (first) => stateOf(first) === RecommendationState.Proposed,
+  // The lines under "Could be saved": how much of it the first collectors upstream can still drop,
+  // and how much of it they drop already, which counts here until the copies go Stale. The
+  // numbers themselves stay this collector's own.
+  const proposedNotes = useMemo(() => {
+    const { droppable, dropped } = upstreamSavings(ranked, chains, topology);
+    const notes: string[] = [];
+    if (droppable.firsts.length > 0) {
+      notes.push(
+        t('Includes {{bytes}} that {{collectors}} can drop upstream', {
+          bytes: formatBytes(droppable.bytes),
+          collectors: collectorNames(droppable.firsts).join(', '),
+        }),
       );
-      if (stateOf(rec) === RecommendationState.Proposed && proposed.length > 0) {
-        bytes += rec.spec.evidence.estimatedBytesPerMonth || 0;
-        firsts.push(...proposed);
-      }
     }
-    return firsts.length > 0
-      ? t('Includes {{bytes}} that {{collectors}} can drop upstream', {
-          bytes: formatBytes(bytes),
-          collectors: collectorNames(firsts).join(', '),
-        })
-      : undefined;
-  }, [ranked, firstsOf, t]);
+    if (dropped.firsts.length > 0) {
+      notes.push(
+        t(
+          'Includes {{bytes}} already dropped upstream at {{collectors}}; it leaves this number once the finding goes Stale.',
+          {
+            bytes: formatBytes(dropped.bytes),
+            collectors: collectorNames(dropped.firsts).join(', '),
+          },
+        ),
+      );
+    }
+    return notes;
+  }, [ranked, chains, topology, t]);
 
   // The strip is drawn only when this collector sends to or receives from another collector.
   const key = collectorKey(namespace, collector);
@@ -227,7 +232,7 @@ export default function CollectorPage() {
           </StackItem>
         )}
         <StackItem>
-          <SummaryCards summary={summary} bases={bases} proposedNote={proposedNote} />
+          <SummaryCards summary={summary} bases={bases} proposedNotes={proposedNotes} />
         </StackItem>
         <StackItem>
           <VolumeBar summary={summary} bases={bases.volume} />
