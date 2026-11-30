@@ -99,5 +99,10 @@
   "This data also passes through {{collectors}}. Dropping it there removes it here too, and from every collector after it.": "This data also passes through {{collectors}}. Dropping it there removes it here too, and from every collector after it.",
   "Get manifest for {{collector}}": "Get manifest for {{collector}}",
   "Manifest for {{collector}}": "Manifest for {{collector}}",
-  "Includes {{bytes}} that {{collectors}} can drop upstream": "Includes {{bytes}} that {{collectors}} can drop upstream"
+  "Includes {{bytes}} that {{collectors}} can drop upstream": "Includes {{bytes}} that {{collectors}} can drop upstream",
+  "Dropped upstream at {{collectors}}": "Dropped upstream at {{collectors}}",
+  "Already dropped upstream at {{collector}} by {{policy}}. This finding goes Stale once its data stops arriving here.": "Already dropped upstream at {{collector}} by {{policy}}. This finding goes Stale once its data stops arriving here.",
+  "a policy": "a policy",
+  "Already dropped at {{collectors}}": "Already dropped at {{collectors}}",
+  "Dropped at {{first}}: also removed from {{copies}}": "Dropped at {{first}}: also removed from {{copies}}"
 }

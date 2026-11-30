@@ -350,6 +350,64 @@ describe('SharedFindings', () => {
         ),
       ).toBeTruthy();
     });
+
+    it("says the finding is dropped at the agent once the agent's policy is applied", () => {
+      const applied = recommendation({
+        collector: 'otel-agent-shop',
+        fingerprint: 'fp1',
+        title: 'Probe logs',
+        bytes: 2 * GB,
+        state: 'Applied',
+        appliedBy: 'advisor-otel-agent-shop-fp1',
+      });
+      const recommendations = [gatewayRec, applied];
+      render(
+        <SharedFindings
+          recommendations={recommendations}
+          chains={findingChains(recommendations, pipeline)}
+          topology={pipeline}
+        />,
+      );
+
+      expect(
+        screen.getByText('Dropped at otel-agent-shop: also removed from otel-gateway'),
+      ).toBeTruthy();
+      expect(screen.queryByText(/^Drop at/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Get manifest/ })).toBeNull();
+      // The volume still counts once, at the agent.
+      expect(screen.getByText(/^about 2 GB/)).toBeTruthy();
+    });
+  });
+
+  it('advises and offers only the first collector that has not applied it yet', () => {
+    const recommendations = [
+      recommendation({ collector: 'otel-agent-shop', fingerprint: 'fp1', bytes: 2 * GB }),
+      recommendation({
+        collector: 'otel-agent-payments',
+        fingerprint: 'fp1',
+        bytes: 4 * GB,
+        state: 'Applied',
+        appliedBy: 'advisor-otel-agent-payments-fp1',
+      }),
+      recommendation({ collector: 'otel-gateway', fingerprint: 'fp1', bytes: 9 * GB }),
+    ];
+    render(
+      <SharedFindings
+        recommendations={recommendations}
+        chains={findingChains(recommendations, pipeline)}
+        topology={pipeline}
+      />,
+    );
+
+    expect(
+      screen.getByText('Drop at otel-agent-shop: also removes it from otel-gateway'),
+    ).toBeTruthy();
+    expect(screen.getByText('Already dropped at otel-agent-payments')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Get manifest for all' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.textContent).toContain('advisor-otel-agent-shop-fp1');
+    expect(dialog.textContent).not.toContain('advisor-otel-agent-payments-fp1');
   });
 
   it('offers a manifest for all of the first collectors only when two agents feed the gateway', () => {

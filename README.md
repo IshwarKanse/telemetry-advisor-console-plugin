@@ -79,6 +79,12 @@ output to a collector's Service makes OpenShift Logging a source of that collect
     one button per first collector when there are several. The summary cards keep the
     collector's own numbers. While the first collectors' policies are proposed, a line
     under **Could be saved** says how much of it they can drop upstream.
+  - Once a first collector's policy is applied, neither page offers its manifest again.
+    When all the first collectors of a copy applied theirs, the fleet row reads
+    "Dropped at <first collector>: also removed from <collectors after it>", and the
+    collector page labels the copy "Dropped upstream at <first collector>" and says
+    that it goes Stale once its data stops arriving. When only some applied theirs,
+    the advice names the others and lists the applied ones as already dropped.
 - **Permissions.** The connections need list and watch on `opentelemetrycollectors`
   (`opentelemetry.io`) and `clusterlogforwarders` (`observability.openshift.io`) in all
   projects. The advice on a collector page also needs list and watch on

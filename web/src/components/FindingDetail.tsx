@@ -44,11 +44,20 @@ function recommendationKey(rec: TelemetryRecommendation): string {
   return `${rec.metadata?.namespace ?? ''}/${rec.metadata?.name ?? ''}`;
 }
 
+/** The names of the recommendations' collectors, each once, sorted and joined. */
+function collectorNames(recs: TelemetryRecommendation[]): string {
+  return [...new Set(recs.map((rec) => rec.spec.collectorRef))].sort().join(', ');
+}
+
 /**
  * The detail panel of a finding. Its only action is "Get manifest", which shows the
- * TelemetryPolicy manifest to copy or download. On a downstream copy of a finding it says that
- * the data also passes through the first collectors, and "Get manifest" shows the manifest of the
- * first collector instead, one button per first collector when there are several.
+ * TelemetryPolicy manifest to copy or download.
+ *
+ * On a downstream copy of a finding, it says that the data also passes through the first
+ * collectors that have not applied their policy yet, and "Get manifest" shows their manifests
+ * instead of its own, one button per first collector when there are several; the first
+ * collectors that applied it are named on a line of their own. Once every first collector has
+ * applied it, the panel says the finding is already dropped upstream and offers no manifest.
  */
 export function FindingDetail({ recommendation, firsts = NO_FIRSTS }: FindingDetailProps) {
   const { t, i18n } = useTranslation('plugin__telemetry-advisor-console-plugin');
@@ -63,9 +72,12 @@ export function FindingDetail({ recommendation, firsts = NO_FIRSTS }: FindingDet
   const bases = [{ window: evidence.window, samplePercent: evidence.samplePercent }];
 
   const upstream = firsts.length > 0;
+  // The first collectors whose policy is applied drop the finding already; the others still can.
+  const dropped = firsts.filter((rec) => stateOf(rec) === RecommendationState.Applied);
+  const pending = firsts.filter((rec) => stateOf(rec) !== RecommendationState.Applied);
   // The recommendations whose manifests are offered. An open one that is no longer offered, as
   // the recommendations are watched, closes.
-  const offered = upstream ? firsts : [recommendation];
+  const offered = upstream ? pending : [recommendation];
   const shown = offered.find((rec) => recommendationKey(rec) === opened);
   const target = shown ?? recommendation;
 
@@ -103,17 +115,33 @@ export function FindingDetail({ recommendation, firsts = NO_FIRSTS }: FindingDet
       </CardHeader>
       <CardBody>
         <Flex direction={{ default: 'column' }} spaceItems={{ default: 'spaceItemsMd' }}>
-          {upstream && (
+          {pending.length > 0 && upstream && (
             <Alert
               isInline
               isPlain
               variant="info"
               title={t(
                 'This data also passes through {{collectors}}. Dropping it there removes it here too, and from every collector after it.',
+                { collectors: collectorNames(pending) },
+              )}
+            >
+              {dropped.length > 0 &&
+                t('Already dropped at {{collectors}}', { collectors: collectorNames(dropped) })}
+            </Alert>
+          )}
+          {pending.length === 0 && upstream && (
+            <Alert
+              isInline
+              isPlain
+              variant="info"
+              title={t(
+                'Already dropped upstream at {{collector}} by {{policy}}. This finding goes Stale once its data stops arriving here.',
                 {
-                  collectors: [...new Set(firsts.map((rec) => rec.spec.collectorRef))]
-                    .sort()
-                    .join(', '),
+                  collector: collectorNames(dropped),
+                  policy:
+                    [...new Set(dropped.map((rec) => rec.status?.appliedBy).filter(Boolean))].join(
+                      ', ',
+                    ) || t('a policy'),
                 },
               )}
             />

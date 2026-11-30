@@ -173,5 +173,63 @@ describe('FindingDetail', () => {
       const dialog = screen.getByRole('dialog', { name: 'TelemetryPolicy manifest' });
       expect(dialog.textContent).toContain('name: drop-readiness-probe-logs');
     });
+
+    it('says the finding is already dropped upstream once the first collector applied it', () => {
+      const applied = collectorRecommendation({
+        collector: 'otel-agent-shop',
+        fingerprint: 'abc123',
+        state: 'Applied',
+        appliedBy: 'advisor-otel-agent-shop-abc123',
+      });
+      const { unmount } = render(
+        <FindingDetail recommendation={recommendation()} firsts={[applied]} />,
+      );
+
+      expect(
+        screen.getByText(
+          'Already dropped upstream at otel-agent-shop by advisor-otel-agent-shop-abc123. This finding goes Stale once its data stops arriving here.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/also passes through/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Get manifest/ })).toBeNull();
+      unmount();
+
+      // Without the name of the policy that applied it.
+      render(
+        <FindingDetail
+          recommendation={recommendation()}
+          firsts={[
+            collectorRecommendation({
+              collector: 'otel-agent-shop',
+              fingerprint: 'abc123',
+              state: 'Applied',
+            }),
+          ]}
+        />,
+      );
+      expect(
+        screen.getByText(
+          'Already dropped upstream at otel-agent-shop by a policy. This finding goes Stale once its data stops arriving here.',
+        ),
+      ).toBeTruthy();
+    });
+
+    it('advises and offers only the first collectors that have not applied it yet', () => {
+      const applied = collectorRecommendation({
+        collector: 'otel-agent-payments',
+        fingerprint: 'abc123',
+        state: 'Applied',
+        appliedBy: 'advisor-otel-agent-payments-abc123',
+      });
+      render(<FindingDetail recommendation={recommendation()} firsts={[applied, agentRec]} />);
+
+      expect(screen.getByText(ADVICE)).toBeTruthy();
+      expect(screen.getByText('Already dropped at otel-agent-payments')).toBeTruthy();
+      expect(screen.queryByText(/Already dropped upstream/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /otel-agent-payments/ })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Get manifest' }));
+      const dialog = screen.getByRole('dialog', { name: 'Manifest for otel-agent-shop' });
+      expect(dialog.textContent).toContain(agentRec.spec.manifest);
+    });
   });
 });

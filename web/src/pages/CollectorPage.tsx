@@ -60,7 +60,8 @@ function collectorNames(recs: TelemetryRecommendation[]): string[] {
  *
  * When a collector sends to this one or this one sends to another, the pipeline around it is
  * drawn above them. A finding that is also on a first collector upstream is labelled with that
- * collector, and its detail advises dropping it there. The cards and the table keep this
+ * collector, and its detail advises dropping it there; once every such collector applied its
+ * policy, the finding is labelled as dropped upstream. The cards and the table keep this
  * collector's own numbers; the line under "Could be saved" says how much of it the first
  * collectors upstream can drop. The collectors, the log forwarders and the recommendations of all
  * projects that show the connections never hold up the page: until they are read, or when they
@@ -122,15 +123,20 @@ export default function CollectorPage() {
       ),
     [ranked, chains, topology],
   );
-  const upstream = useMemo(
-    () =>
+  // The labels of the table: where a copy is also, or, once every first collector upstream of it
+  // applied its policy, where it is dropped already.
+  const { upstream, dropped } = useMemo(() => {
+    const copies = [...firstsOf].filter(([, firsts]) => firsts.length > 0);
+    const isDropped = (firsts: TelemetryRecommendation[]) =>
+      firsts.every((first) => stateOf(first) === RecommendationState.Applied);
+    const labels = (applied: boolean) =>
       Object.fromEntries(
-        [...firstsOf]
-          .filter(([, firsts]) => firsts.length > 0)
+        copies
+          .filter(([, firsts]) => isDropped(firsts) === applied)
           .map(([name, firsts]) => [name, collectorNames(firsts)]),
-      ),
-    [firstsOf],
-  );
+      );
+    return { upstream: labels(false), dropped: labels(true) };
+  }, [firstsOf]);
   // How much of what could be saved here the first collectors upstream can drop: the proposed
   // findings here whose first collectors upstream were proposed the policy too. A finding that is
   // applied here, or whose policy is applied upstream, is not counted.
@@ -232,6 +238,7 @@ export default function CollectorPage() {
             selected={current?.metadata?.name}
             onSelect={setSelected}
             upstream={upstream}
+            dropped={dropped}
           />
         </StackItem>
         {current && (

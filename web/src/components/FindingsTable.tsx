@@ -17,19 +17,26 @@ type FindingsTableProps = {
    * collectors upstream of it, where dropping it removes it here too.
    */
   upstream?: Record<string, string[]>;
+  /**
+   * For a downstream copy whose first collectors upstream all applied their policy, by
+   * recommendation name, the names of those collectors, where it is dropped already.
+   */
+  dropped?: Record<string, string[]>;
 };
 
 const NO_UPSTREAM: Record<string, string[]> = {};
 
 /**
  * The findings of a collector, one row each; selecting a row shows its detail panel. A finding
- * that is also on a collector that sends to this one is labelled with that collector.
+ * that is also on a collector that sends to this one is labelled with that collector, or with
+ * where it is dropped upstream once that collector applied its policy.
  */
 export function FindingsTable({
   recommendations,
   selected,
   onSelect,
   upstream = NO_UPSTREAM,
+  dropped = NO_UPSTREAM,
 }: FindingsTableProps) {
   const { t, i18n } = useTranslation('plugin__telemetry-advisor-console-plugin');
 
@@ -50,6 +57,7 @@ export function FindingsTable({
           const state = stateOf(rec);
           const { evidence } = rec.spec;
           const firsts = upstream[name] ?? [];
+          const droppedAt = dropped[name] ?? [];
           return (
             <Tr
               key={name}
@@ -62,12 +70,22 @@ export function FindingsTable({
               </Td>
               <Td dataLabel={t('Finding')}>
                 {rec.spec.title}
-                {firsts.length > 0 && (
+                {droppedAt.length > 0 ? (
                   <div>
                     <Label isCompact variant="outline">
-                      {t('Also on {{collectors}}', { collectors: firsts.join(', ') })}
+                      {t('Dropped upstream at {{collectors}}', {
+                        collectors: droppedAt.join(', '),
+                      })}
                     </Label>
                   </div>
+                ) : (
+                  firsts.length > 0 && (
+                    <div>
+                      <Label isCompact variant="outline">
+                        {t('Also on {{collectors}}', { collectors: firsts.join(', ') })}
+                      </Label>
+                    </div>
+                  )
                 )}
               </Td>
               <Td dataLabel={t('Share')}>

@@ -257,7 +257,7 @@ describe('CollectorPage', () => {
       expect(within(card('Could be saved')).getByText(UPSTREAM)).toBeTruthy();
     });
 
-    it("says nothing about dropping upstream once the agent's policy is applied", () => {
+    it("says the copy is already dropped upstream once the agent's policy is applied", () => {
       const applied = recommendation({
         collector: 'otel-agent-shop',
         fingerprint: 'fp1',
@@ -270,8 +270,19 @@ describe('CollectorPage', () => {
       renderGateway({ everywhere: [[applied, ...own], true, undefined] });
 
       expect(screen.queryByText(/can drop upstream/)).toBeNull();
-      // The finding is still also on the agent.
-      expect(within(row('Probe logs')).getByText('Also on otel-agent-shop')).toBeTruthy();
+      expect(
+        within(row('Probe logs')).getByText('Dropped upstream at otel-agent-shop'),
+      ).toBeTruthy();
+      expect(screen.queryByText(/^Also on/)).toBeNull();
+
+      fireEvent.click(row('Probe logs'));
+      expect(
+        screen.getByText(
+          'Already dropped upstream at otel-agent-shop by advisor-otel-agent-shop-fp1. This finding goes Stale once its data stops arriving here.',
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/also passes through/)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Get manifest/ })).toBeNull();
     });
 
     it("says nothing about dropping upstream when the gateway's copy is applied", () => {

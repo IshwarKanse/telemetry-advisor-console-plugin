@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Button, Content, Stack, StackItem, Title } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useTranslation } from 'react-i18next';
@@ -9,12 +9,13 @@ import {
   namespacesWithDifferentPolicies,
   namespacesWithOneCollector,
 } from '../manifests';
-import { TelemetryRecommendation } from '../model';
+import { RecommendationState, TelemetryRecommendation } from '../model';
 import {
   evidenceBases,
   formatBytes,
   recommendationCollectorKey,
   sharedFindingsCountedOnce,
+  stateOf,
 } from '../savings';
 import type { Topology } from '../topology';
 import { EvidenceBasis } from './EvidenceBasis';
@@ -75,10 +76,16 @@ function chainAdvice(chain: FindingChain, topology: Topology): ChainAdvice {
   };
 }
 
+/** Whether a recommendation's policy is applied, so that its collector drops the finding. */
+function isApplied(rec: TelemetryRecommendation): boolean {
+  return stateOf(rec) === RecommendationState.Applied;
+}
+
 /**
  * What a row offers. "all": the manifest for all of recs, the recommendations of the finding (or
- * of the first collectors of its chain), in the namespaces where they qualify. "first": the own
- * manifest of the only first collector of the finding's chain.
+ * of the first collectors of its chain that have not applied it), in the namespaces where they
+ * qualify. "first": the own manifest of the only first collector of the finding's chain that has
+ * not applied it.
  */
 type RowAction =
   | {
@@ -121,9 +128,10 @@ function collectorNames(recs: TelemetryRecommendation[]): string {
  * A finding on connected collectors (a chain) is advised to be dropped at its first collectors,
  * which removes it from the collectors after them; its volume counts only on the first
  * collectors. The advice names, for each copy, only the first collectors that send to it, and
- * names a first collector that sends to no copy as not connected. With one first collector, the
- * row offers that collector's own manifest; with several, the manifest for all of the first
- * collectors only.
+ * names a first collector that sends to no copy as not connected. A first collector that applied
+ * its policy drops the finding already: the row says so, and offers only the manifests of the
+ * first collectors that have not applied it. With one of them, the row offers that collector's
+ * own manifest; with several, the manifest for all of them only; with none, no manifest.
  */
 export function SharedFindings({
   recommendations,
@@ -147,27 +155,33 @@ export function SharedFindings({
 
   // For each finding, what its row offers: for a finding on parallel collectors or on several
   // first collectors, the namespaces where the collectors were proposed different policies, and
-  // whether to offer a manifest for all.
+  // whether to offer a manifest for all. A chained finding offers nothing once all of its first
+  // collectors applied it.
   const actions = useMemo(
     () =>
       new Map(
-        findings.map((finding): [string, RowAction] => {
+        findings.flatMap((finding): [string, RowAction][] => {
           const { fingerprint } = finding;
-          const first = chainOf.get(fingerprint)?.first;
+          const first = chainOf.get(fingerprint)?.first.filter((rec) => !isApplied(rec));
+          if (first?.length === 0) {
+            return [];
+          }
           if (first?.length === 1) {
-            return [fingerprint, { kind: 'first', rec: first[0] }];
+            return [[fingerprint, { kind: 'first', rec: first[0] }]];
           }
           const recs =
             first ?? recommendations.filter((rec) => rec.spec.fingerprint === fingerprint);
           return [
-            fingerprint,
-            {
-              kind: 'all',
-              recs,
-              covered: namespacesForAll(recs, fingerprint),
-              differing: namespacesWithDifferentPolicies(recs, fingerprint),
-              single: namespacesWithOneCollector(recs, fingerprint),
-            },
+            [
+              fingerprint,
+              {
+                kind: 'all',
+                recs,
+                covered: namespacesForAll(recs, fingerprint),
+                differing: namespacesWithDifferentPolicies(recs, fingerprint),
+                single: namespacesWithOneCollector(recs, fingerprint),
+              },
+            ],
           ];
         }),
       ),
@@ -264,17 +278,32 @@ export function SharedFindings({
                     <Tr key={finding.fingerprint}>
                       <Td dataLabel={t('Finding')}>
                         {finding.title}
-                        {advice?.drops.map((drop) => (
-                          <div
-                            key={drop.copies.map(recommendationCollectorKey).join(',')}
-                            className="telemetry-advisor__basis"
-                          >
-                            {t('Drop at {{first}}: also removes it from {{copies}}', {
-                              first: collectorNames(drop.first),
-                              copies: collectorNames(drop.copies),
-                            })}
-                          </div>
-                        ))}
+                        {advice?.drops.map((drop) => {
+                          const pending = drop.first.filter((rec) => !isApplied(rec));
+                          const applied = drop.first.filter(isApplied);
+                          return (
+                            <Fragment key={drop.copies.map(recommendationCollectorKey).join(',')}>
+                              <div className="telemetry-advisor__basis">
+                                {pending.length === 0
+                                  ? t('Dropped at {{first}}: also removed from {{copies}}', {
+                                      first: collectorNames(drop.first),
+                                      copies: collectorNames(drop.copies),
+                                    })
+                                  : t('Drop at {{first}}: also removes it from {{copies}}', {
+                                      first: collectorNames(pending),
+                                      copies: collectorNames(drop.copies),
+                                    })}
+                              </div>
+                              {pending.length > 0 && applied.length > 0 && (
+                                <div className="telemetry-advisor__basis">
+                                  {t('Already dropped at {{collectors}}', {
+                                    collectors: collectorNames(applied),
+                                  })}
+                                </div>
+                              )}
+                            </Fragment>
+                          );
+                        })}
                         {advice && advice.unconnected.length > 0 && (
                           <div className="telemetry-advisor__basis">
                             {t('Also on {{collectors}} (not connected)', {
