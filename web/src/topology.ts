@@ -42,12 +42,17 @@ function typeOf(id: string): string {
 
 /**
  * The host of an exporter endpoint or output URL, without scheme, user and password, path and
- * port. A gRPC target such as dns:///host:4317 gives its host too.
+ * port. A gRPC target such as dns:///host:4317 gives its host too. An @ after the authority, in
+ * the path, query or fragment, most likely belongs to a user or password with an unencoded /, ?
+ * or #: the host cannot be told from the password, so there is none.
  */
 export function endpointHost(endpoint: string): string | undefined {
   const scheme = endpoint.indexOf('://');
-  const rest = scheme >= 0 ? endpoint.slice(scheme + 3) : endpoint;
-  const authority = rest.replace(/^\/+/, '').split(/[/?#]/)[0];
+  const rest = (scheme >= 0 ? endpoint.slice(scheme + 3) : endpoint).replace(/^\/+/, '');
+  const authority = rest.split(/[/?#]/)[0];
+  if (rest.slice(authority.length).includes('@')) {
+    return undefined;
+  }
   const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
   return hostPort.replace(/:\d*$/, '') || undefined;
 }
@@ -176,8 +181,10 @@ export function buildTopology(
     const name = forwarder.metadata?.name ?? '';
     const from = `source:${namespace}/${name}`;
     for (const output of forwarder.spec?.outputs ?? []) {
+      // The forwarder is read from the cluster as is, so a url that is not a string counts as none.
+      const url: unknown = output.otlp?.url;
       const host =
-        output.type === 'otlp' && output.otlp?.url ? endpointHost(output.otlp.url) : undefined;
+        output.type === 'otlp' && typeof url === 'string' ? endpointHost(url) : undefined;
       const to = host ? collectorForHost(host, namespace, collectorKeys) : undefined;
       if (to) {
         nodes.set(from, { key: from, kind: 'source', label: `OpenShift Logging (${name})` });

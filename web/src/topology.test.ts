@@ -112,6 +112,13 @@ describe('endpointHost', () => {
       'otel-gateway-collector.observability.svc',
     );
   });
+
+  it.each(['http://user:pa/ss@host:4318', 'http://user:pa?ss@host:4318', 'user:pa#ss@host:4318'])(
+    'gives no host for %s, whose password has an unencoded /, ? or #',
+    (endpoint) => {
+      expect(endpointHost(endpoint)).toBeUndefined();
+    },
+  );
 });
 
 describe('collectorForHost', () => {
@@ -328,6 +335,25 @@ describe('buildTopology', () => {
     expect(JSON.stringify(topology)).not.toContain('user:pass');
   });
 
+  it('gives no host, so no label shows the password, when a password has an unencoded /', () => {
+    const topology = buildTopology(
+      [
+        collector('observability', 'otel-agent-shop', {
+          exporters: { otlphttp: { endpoint: 'http://user:pa/ss@host:4318' } },
+          service: { pipelines: { traces: { exporters: ['otlphttp'] } } },
+        }),
+      ],
+      [],
+    );
+
+    expect(topology.nodes).toContainEqual({
+      key: 'backend:observability/otel-agent-shop:otlphttp',
+      kind: 'backend',
+      label: 'otlphttp',
+    });
+    expect(topology.nodes.filter((node) => node.label.includes('user'))).toEqual([]);
+  });
+
   it('skips a connector named in a pipeline exporters list', () => {
     const topology = buildTopology(
       [
@@ -382,6 +408,20 @@ describe('buildTopology', () => {
 
     expect(nodeKeys(topology.nodes)).toEqual(['backend:observability/otel-gateway:debug', GATEWAY]);
     expect(topology.edges.filter((edge) => edge.to === GATEWAY)).toEqual([]);
+  });
+
+  it('makes no source of an otlp output whose url is not a string', () => {
+    // The forwarder is read from the cluster as is, so a url may be of any type.
+    const output = {
+      name: 'gateway',
+      type: 'otlp',
+      otlp: { url: 4318 },
+    } as unknown as ForwarderOutput;
+    const build = () =>
+      buildTopology([gateway()], [forwarder('openshift-logging', 'instance', [output])]);
+
+    expect(build).not.toThrow();
+    expect(nodeKeys(build().nodes)).toEqual(['backend:observability/otel-gateway:debug', GATEWAY]);
   });
 
   describe('with a cycle a → b → a', () => {

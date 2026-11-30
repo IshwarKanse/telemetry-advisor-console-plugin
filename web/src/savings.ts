@@ -270,6 +270,10 @@ export function sharedFindings(recs: TelemetryRecommendation[]): SharedFinding[]
  * sharedFindings, with each chained fingerprint counted once: its bytes sum only the
  * recommendations on its first collectors, because its downstream copies describe the same
  * records. The findings are ordered as in sharedFindings, by these bytes.
+ *
+ * Build chains with findingChains from the same non-Stale recs that are passed here: findingChains
+ * leaves Stale recommendations out and sharedFindings does not, so chains built from other recs
+ * would give a finding the bytes of first collectors that recs do not count.
  */
 export function sharedFindingsCountedOnce(
   recs: TelemetryRecommendation[],
