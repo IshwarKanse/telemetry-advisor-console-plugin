@@ -476,4 +476,27 @@ describe('isUpstream', () => {
     expect(isUpstream(topology, C, 'observability/a')).toBe(false);
     expect(isUpstream(topology, 'observability/a', 'observability/a')).toBe(false);
   });
+
+  it('follows only the edges that carry the signal when one is given', () => {
+    // a sends logs and traces to b; b sends only traces to c.
+    const mixed = buildTopology(
+      [
+        collector('observability', 'a', {
+          exporters: { otlp: { endpoint: 'b-collector:4317' } },
+          service: {
+            pipelines: { logs: { exporters: ['otlp'] }, traces: { exporters: ['otlp'] } },
+          },
+        }),
+        link('b', 'c'),
+        link('c'),
+      ],
+      [],
+    );
+
+    expect(isUpstream(mixed, 'observability/a', 'observability/b', 'logs')).toBe(true);
+    expect(isUpstream(mixed, 'observability/a', C, 'traces')).toBe(true);
+    expect(isUpstream(mixed, 'observability/a', C, 'logs')).toBe(false);
+    expect(isUpstream(mixed, 'observability/b', C, 'logs')).toBe(false);
+    expect(isUpstream(mixed, 'observability/a', C)).toBe(true);
+  });
 });

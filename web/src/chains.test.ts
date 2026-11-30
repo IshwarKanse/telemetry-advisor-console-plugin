@@ -1,5 +1,10 @@
 import { findingChains, upstreamFirsts } from './chains';
-import { RecommendationState, TelemetryRecommendation } from './model';
+import {
+  OpenTelemetryCollector,
+  RecommendationState,
+  Signal,
+  TelemetryRecommendation,
+} from './model';
 import { sharedFindings, sharedFindingsCountedOnce } from './savings';
 import { collectorResource, GB, recommendation } from './test-fixtures';
 import { buildTopology, Topology } from './topology';
@@ -15,8 +20,9 @@ function rec(
   fingerprint: string,
   bytes: number,
   state?: string,
+  signal: Signal = 'logs',
 ): TelemetryRecommendation {
-  return recommendation({ collector, fingerprint, bytes, state });
+  return recommendation({ collector, fingerprint, bytes, state, signal });
 }
 
 /** Both agents export to the gateway. */
@@ -32,6 +38,26 @@ const pipeline = buildTopology(
 /** The topology when the user cannot list collectors. */
 const EMPTY: Topology = { nodes: [], edges: [], hasCycle: false };
 
+/** A collector that sends only its traces to the gateway, and its logs to a debug exporter. */
+function tracesOnlyAgent(name: string): OpenTelemetryCollector {
+  return {
+    apiVersion: 'opentelemetry.io/v1beta1',
+    kind: 'OpenTelemetryCollector',
+    metadata: { name, namespace: NS },
+    spec: {
+      config: {
+        exporters: { otlp: { endpoint: `${GATEWAY}-collector:4317` }, debug: null },
+        service: {
+          pipelines: {
+            logs: { exporters: ['debug'] },
+            traces: { exporters: ['otlp'] },
+          },
+        },
+      },
+    },
+  };
+}
+
 describe('with fp1 on an agent and on the gateway it exports to', () => {
   const agentRec = rec(AGENT_SHOP, 'fp1', 2 * GB);
   const gatewayRec = rec(GATEWAY, 'fp1', 3 * GB);
@@ -43,12 +69,12 @@ describe('with fp1 on an agent and on the gateway it exports to', () => {
   });
 
   it("gives the gateway's copy the agent's recommendation, and the agent's none", () => {
-    expect(upstreamFirsts(gatewayRec, chains)).toEqual([agentRec]);
-    expect(upstreamFirsts(agentRec, chains)).toEqual([]);
+    expect(upstreamFirsts(gatewayRec, chains, pipeline)).toEqual([agentRec]);
+    expect(upstreamFirsts(agentRec, chains, pipeline)).toEqual([]);
   });
 
   it('finds the copy by namespace and name, not by object', () => {
-    expect(upstreamFirsts({ ...gatewayRec }, chains)).toEqual([agentRec]);
+    expect(upstreamFirsts({ ...gatewayRec }, chains, pipeline)).toEqual([agentRec]);
   });
 
   it('counts the shared finding once, at the agent', () => {
@@ -81,7 +107,7 @@ describe('findingChains', () => {
     const chains = findingChains([agentRec, gatewayRec], pipeline);
 
     expect(chains).toEqual([]);
-    expect(upstreamFirsts(gatewayRec, chains)).toEqual([]);
+    expect(upstreamFirsts(gatewayRec, chains, pipeline)).toEqual([]);
   });
 
   it('keeps an Applied recommendation on the first collector in the chain', () => {
@@ -107,7 +133,7 @@ describe('findingChains', () => {
     const chains = findingChains([c, b, a], topology);
 
     expect(chains).toEqual([{ fingerprint: 'fp1', first: [a], copies: [b, c] }]);
-    expect(upstreamFirsts(c, chains)).toEqual([a]);
+    expect(upstreamFirsts(c, chains, topology)).toEqual([a]);
   });
 
   it('puts both agents first when both feed the gateway, ordered by collector', () => {
@@ -121,7 +147,7 @@ describe('findingChains', () => {
     expect(chains).toEqual([
       { fingerprint: 'fp1', first: [paymentsRec, shopRec], copies: [gatewayRec] },
     ]);
-    expect(upstreamFirsts(gatewayRec, chains)).toEqual([paymentsRec, shopRec]);
+    expect(upstreamFirsts(gatewayRec, chains, pipeline)).toEqual([paymentsRec, shopRec]);
     expect(sharedFindingsCountedOnce(recs, chains)[0].bytes).toBe(3 * GB);
   });
 
@@ -156,6 +182,79 @@ describe('findingChains', () => {
     expect(chains).toEqual([]);
     expect(sharedFindings(recs)).toHaveLength(1);
     expect(sharedFindingsCountedOnce(recs, chains)).toEqual(sharedFindings(recs));
+  });
+});
+
+describe('upstreamFirsts', () => {
+  it('gives each copy only the first collector upstream of it with a1 → g1 and a2 → g2', () => {
+    const topology = buildTopology(
+      [
+        collectorResource(NS, 'a1', 'g1'),
+        collectorResource(NS, 'a2', 'g2'),
+        collectorResource(NS, 'g1'),
+        collectorResource(NS, 'g2'),
+      ],
+      [],
+    );
+    const a1Rec = rec('a1', 'fp1', 1 * GB);
+    const a2Rec = rec('a2', 'fp1', 2 * GB);
+    const g1Rec = rec('g1', 'fp1', 4 * GB);
+    const g2Rec = rec('g2', 'fp1', 8 * GB);
+    const recs = [a1Rec, a2Rec, g1Rec, g2Rec];
+
+    const chains = findingChains(recs, topology);
+
+    expect(chains).toEqual([{ fingerprint: 'fp1', first: [a1Rec, a2Rec], copies: [g1Rec, g2Rec] }]);
+    expect(upstreamFirsts(g1Rec, chains, topology)).toEqual([a1Rec]);
+    expect(upstreamFirsts(g2Rec, chains, topology)).toEqual([a2Rec]);
+    expect(sharedFindingsCountedOnce(recs, chains)[0].bytes).toBe(3 * GB);
+  });
+
+  it("gives a copy only the first collectors that forward the finding's signal to it", () => {
+    // Both agents feed the gateway, but otel-agent-payments sends it only traces.
+    const topology = buildTopology(
+      [
+        collectorResource(NS, AGENT_SHOP, GATEWAY),
+        tracesOnlyAgent(AGENT_PAYMENTS),
+        collectorResource(NS, GATEWAY),
+      ],
+      [],
+    );
+    const shopRec = rec(AGENT_SHOP, 'fp1', 2 * GB);
+    const paymentsRec = rec(AGENT_PAYMENTS, 'fp1', 1 * GB);
+    const gatewayRec = rec(GATEWAY, 'fp1', 3 * GB);
+
+    const chains = findingChains([shopRec, paymentsRec, gatewayRec], topology);
+
+    expect(chains).toEqual([
+      { fingerprint: 'fp1', first: [paymentsRec, shopRec], copies: [gatewayRec] },
+    ]);
+    expect(upstreamFirsts(gatewayRec, chains, topology)).toEqual([shopRec]);
+  });
+});
+
+describe('with an agent that sends only traces to the gateway', () => {
+  const topology = buildTopology([tracesOnlyAgent(AGENT_SHOP), collectorResource(NS, GATEWAY)], []);
+
+  it('makes no chain of a logs fingerprint on both, so both are counted', () => {
+    const recs = [rec(AGENT_SHOP, 'fp1', 2 * GB), rec(GATEWAY, 'fp1', 3 * GB)];
+
+    const chains = findingChains(recs, topology);
+
+    expect(chains).toEqual([]);
+    expect(upstreamFirsts(recs[1], chains, topology)).toEqual([]);
+    expect(sharedFindingsCountedOnce(recs, chains)).toEqual(sharedFindings(recs));
+    expect(sharedFindingsCountedOnce(recs, chains)[0].bytes).toBe(5 * GB);
+  });
+
+  it('chains a traces fingerprint on both', () => {
+    const agentRec = rec(AGENT_SHOP, 'fp1', 2 * GB, undefined, 'traces');
+    const gatewayRec = rec(GATEWAY, 'fp1', 3 * GB, undefined, 'traces');
+
+    const chains = findingChains([agentRec, gatewayRec], topology);
+
+    expect(chains).toEqual([{ fingerprint: 'fp1', first: [agentRec], copies: [gatewayRec] }]);
+    expect(upstreamFirsts(gatewayRec, chains, topology)).toEqual([agentRec]);
   });
 });
 

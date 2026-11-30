@@ -225,11 +225,14 @@ export function layerOf(topology: Topology): Map<string, number> {
   return layers;
 }
 
-/** Whether a path of one or more edges, not back edges, leads from from to to. */
-export function isUpstream(topology: Topology, from: string, to: string): boolean {
+/**
+ * Whether a path of one or more edges, not back edges, leads from from to to. With a signal, the
+ * path takes only edges whose signals include it.
+ */
+export function isUpstream(topology: Topology, from: string, to: string, signal?: string): boolean {
   const outgoing = new Map<string, string[]>();
   for (const edge of topology.edges) {
-    if (!edge.back) {
+    if (!edge.back && (signal === undefined || edge.signals.includes(signal))) {
       outgoing.set(edge.from, [...(outgoing.get(edge.from) ?? []), edge.to]);
     }
   }
