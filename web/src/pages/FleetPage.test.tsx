@@ -115,6 +115,22 @@ describe('FleetPage', () => {
       }),
       recommendation({ collector: 'gw', fingerprint: 'aaa', title: 'Probe logs', bytes: 3 * GB }),
     ];
+    /** The agent sends to the gateway. */
+    const connected = [
+      collectorResource('observability', 'agent', 'gw'),
+      collectorResource('observability', 'gw'),
+    ];
+    /** OpenShift Logging sends to the gateway. */
+    const logging: ClusterLogForwarder = {
+      apiVersion: 'observability.openshift.io/v1',
+      kind: 'ClusterLogForwarder',
+      metadata: { name: 'instance', namespace: 'openshift-logging' },
+      spec: {
+        outputs: [
+          { name: 'gw', type: 'otlp', otlp: { url: 'http://gw-collector.observability:4318' } },
+        ],
+      },
+    };
 
     it('draws the pipeline above the collectors table when a collector sends to another', () => {
       renderPage(
@@ -163,16 +179,6 @@ describe('FleetPage', () => {
     });
 
     it('draws OpenShift Logging when the log forwarders can be read', () => {
-      const logging: ClusterLogForwarder = {
-        apiVersion: 'observability.openshift.io/v1',
-        kind: 'ClusterLogForwarder',
-        metadata: { name: 'instance', namespace: 'openshift-logging' },
-        spec: {
-          outputs: [
-            { name: 'gw', type: 'otlp', otlp: { url: 'http://gw-collector.observability:4318' } },
-          ],
-        },
-      };
       renderPage(
         [recs, true, undefined],
         [
@@ -204,7 +210,8 @@ describe('FleetPage', () => {
           true,
           undefined,
         ],
-        [[], false, { code: 403, message: 'clusterlogforwarders is forbidden' }],
+        // Data the watch had before the error must not be drawn.
+        [[logging], true, { code: 403, message: 'clusterlogforwarders is forbidden' }],
       );
 
       expect(screen.getByRole('figure', { name: 'Pipeline' })).toBeTruthy();
@@ -253,8 +260,9 @@ describe('FleetPage', () => {
       renderPage(
         [recs, true, undefined],
         [
-          [],
-          false,
+          // Data the watch had before the error must not be drawn.
+          connected,
+          true,
           {
             code: 403,
             message:
@@ -283,20 +291,27 @@ describe('FleetPage', () => {
     it('renders as before, without the note, when the collectors cannot be read for another reason', () => {
       renderPage(
         [recs, true, undefined],
-        [[], false, { code: 404, message: 'the server could not find the requested resource' }],
+        [
+          connected,
+          true,
+          { code: 404, message: 'the server could not find the requested resource' },
+        ],
       );
 
       expect(screen.getByRole('grid', { name: 'Collectors' })).toBeTruthy();
       expect(screen.queryByText(NOTE)).toBeNull();
       expect(screen.queryByRole('heading', { name: 'Pipeline' })).toBeNull();
+      expect(screen.queryByText(/Drop at/)).toBeNull();
     });
 
     it('renders as before while the collectors load', () => {
-      renderPage([recs, true, undefined], [[], false, undefined]);
+      // Collectors a watch returns before it has loaded are not drawn.
+      renderPage([recs, true, undefined], [connected, false, undefined]);
 
       expect(screen.getByRole('grid', { name: 'Collectors' })).toBeTruthy();
       expect(screen.queryByRole('progressbar')).toBeNull();
       expect(screen.queryByRole('heading', { name: 'Pipeline' })).toBeNull();
+      expect(screen.queryByText(/Drop at/)).toBeNull();
       expect(screen.queryByText(NOTE)).toBeNull();
     });
   });
