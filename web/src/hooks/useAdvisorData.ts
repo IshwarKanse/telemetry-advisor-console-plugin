@@ -1,5 +1,6 @@
-// Watches of the telemetry advisor resources. Each watch is namespaced when a namespace is
-// given and covers all namespaces the user can see otherwise.
+// Watches of the telemetry advisor resources, and of the collectors and log forwarders that show
+// how collectors connect. Each watch is namespaced when a namespace is given and covers all
+// namespaces the user can see otherwise.
 import { useMemo } from 'react';
 import {
   useK8sWatchResource,
@@ -7,7 +8,11 @@ import {
   WatchK8sResult,
 } from '@openshift-console/dynamic-plugin-sdk';
 import {
+  ClusterLogForwarder,
+  ClusterLogForwarderGVK,
   LABEL_COLLECTOR,
+  OpenTelemetryCollector,
+  OpenTelemetryCollectorGVK,
   TelemetryAdvisor,
   TelemetryAdvisorGVK,
   TelemetryRecommendation,
@@ -47,4 +52,26 @@ export function useAdvisors(namespace?: string): WatchK8sResult<TelemetryAdvisor
     [namespace],
   );
   return useK8sWatchResource<TelemetryAdvisor[]>(resource);
+}
+
+const COLLECTORS: WatchK8sResource = {
+  groupVersionKind: OpenTelemetryCollectorGVK,
+  isList: true,
+  namespaced: true,
+};
+
+const LOG_FORWARDERS: WatchK8sResource = {
+  groupVersionKind: ClusterLogForwarderGVK,
+  isList: true,
+  namespaced: true,
+};
+
+/** Watches OpenTelemetryCollectors in all namespaces, for their configs. */
+export function useCollectors(): WatchK8sResult<OpenTelemetryCollector[]> {
+  return useK8sWatchResource<OpenTelemetryCollector[]>(COLLECTORS);
+}
+
+/** Watches ClusterLogForwarders in all namespaces, for their outputs. */
+export function useLogForwarders(): WatchK8sResult<ClusterLogForwarder[]> {
+  return useK8sWatchResource<ClusterLogForwarder[]>(LOG_FORWARDERS);
 }

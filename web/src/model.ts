@@ -1,6 +1,7 @@
 // Types and constants for the telemetry advisor resources of the OpenTelemetry operator,
 // group opentelemetry.io, version v1alpha1. The JSON names follow the Go API types in
-// apis/v1alpha1/telemetry{recommendation,policy,advisor}_types.go of the operator.
+// apis/v1alpha1/telemetry{recommendation,policy,advisor}_types.go of the operator. The end of
+// the file types the collector and log forwarder resources that the plugin reads.
 import type { K8sResourceCommon } from '@openshift-console/dynamic-plugin-sdk';
 
 export const ADVISOR_API_GROUP = 'opentelemetry.io';
@@ -242,4 +243,38 @@ export type TelemetryAdvisorStatus = {
 export type TelemetryAdvisor = K8sResourceCommon & {
   spec: TelemetryAdvisorSpec;
   status?: TelemetryAdvisorStatus;
+};
+
+// Resources that the plugin reads to find how collectors connect: the configs of the
+// OpenTelemetryCollectors and the outputs of the ClusterLogForwarders. Only the fields it reads
+// are typed.
+
+export const OpenTelemetryCollectorGVK = {
+  group: 'opentelemetry.io',
+  version: 'v1beta1',
+  kind: 'OpenTelemetryCollector',
+};
+
+export const ClusterLogForwarderGVK = {
+  group: 'observability.openshift.io',
+  version: 'v1',
+  kind: 'ClusterLogForwarder',
+};
+
+/**
+ * An OpenTelemetryCollector. An exporter without settings (`debug:` in YAML) is null in its
+ * config.
+ */
+export type OpenTelemetryCollector = K8sResourceCommon & {
+  spec?: {
+    config?: {
+      exporters?: Record<string, { endpoint?: string } | null>;
+      service?: { pipelines?: Record<string, { exporters?: string[] }> };
+    };
+  };
+};
+
+/** A ClusterLogForwarder of OpenShift Logging. */
+export type ClusterLogForwarder = K8sResourceCommon & {
+  spec?: { outputs?: { name: string; type: string; otlp?: { url?: string } }[] };
 };
